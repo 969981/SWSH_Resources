@@ -34,6 +34,8 @@ def native_rows(db,lo,hi):
 
 def run(game,elf_path,db_path,out):
     if sha(elf_path)!=ELF_SHA[game]: raise ValueError("wrong ELF")
+    expected_db={"sword":"a77e2baae0569dd89cfa00dfb9ad00afc3ee8ac6cfd87a581634050341fa23cb","shield":"09b44efe8ed635b265ca8aaef76c1abecfa4fa979882fe57045385e65d1f4164"}
+    if sha(db_path)!=expected_db[game]: raise ValueError("wrong baseline SQLite")
     out.mkdir(parents=True,exist_ok=False)
     with connect(db_path) as db:
         known=[r[0] for r in db.execute("SELECT entry FROM functions WHERE is_external=0")]
@@ -69,6 +71,24 @@ def run(game,elf_path,db_path,out):
                     "incoming":refs(db,key,owner)})
                 row.setdefault("body_files",[]).append(f"fde_{key}.json")
             evidence.append(row); print("CALL_AUDIT",row)
+        # Actual native state-machine jump table: the upper function reads
+        # this+0x68, checks <=17, then LDRSW from table+index*4.
+        table=0x0215ff04
+        prelude=native_rows(db,0xd86c84,0xd86cb0)
+        # Require the independently reviewed dispatch instructions in both editions.
+        required={"00d86c84":"288f46b8","00d86c88":"1f450071","00d86c90":"c99e00b0","00d86c94":"29113c91","00d86c9c":"2879a8b8","00d86ca0":"0801098b","00d86cac":"00011fd6"}
+        if not all(any(x[0]==a and x[1]==w for x in prelude) for a,w in required.items()):
+            raise ValueError("state-machine prelude mismatch")
+        cases=[]
+        for state in range(18):
+            addr=table+state*4; off=elf.offset(addr-elf.base,4)
+            if off is None: raise ValueError("jump table unmapped")
+            raw=elf.data[off:off+4]; target=relative32(table,int.from_bytes(raw,"little"))
+            cases.append({"state":state,"slot":f"{addr:08x}","raw":raw.hex(),
+                          "target":f"{target:08x}","inside_fde":0xd86c60<=target<0xd87d74,
+                          "first_instructions":native_rows(db,target,target+24)})
+        dump(out/"upper_state_jump_table.json",{"base":f"{table:08x}","cases":cases})
+        print("STATE_CASES",[(x["state"],x["target"],x["inside_fde"]) for x in cases])
         # Resolve local relocation pointers even when the target is missing from the Ghidra function catalog.
         # These slot addresses are independently established for Sword only.
         tables={}
