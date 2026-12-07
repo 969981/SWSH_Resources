@@ -61,7 +61,7 @@ requested = flag bit0 ? 2 : 1；state=FUN_0153D5A0(manager,requested)；this+0x9
 | V0.6 | RELA/RELRO 指针表、跨函数摘要、包装分配器及生命周期 | [设计](gsae-v0.6.md)，[Run](https://github.com/969981/SWSH_Resources/actions/runs/47778547787) 双版通过；每版116551解析重定位、4258未知、3711连续指针表；0 vptr关联/0新包装器；12轮未收敛，全部摘要含未知 |
 | V0.7 | 跨函数 SSA、成员路径、堆字段图及切片 | [设计](gsae-v0.7.md)，[Run](https://github.com/969981/SWSH_Resources/actions/runs/47779671535) 双版通过；图边28661229/28661525，堆跨函数候选62/62，setter锚点1/1；切片截断。注意实际产物名误标 GSAE-V06-sword/shield，以 Run ID 区分 |
 | V0.8 | 原生 ADR/ADD/STR 验证、调用帧匹配、AMX导入/UI候选 | [设计](gsae-v0.8.md)，[Run](https://github.com/969981/SWSH_Resources/actions/runs/47780758140) 双版通过；每版617有xref的指针表，126268地址页候选，0连续VPtr写入、0 Native邻近Hash候选、0 UI字面匹配、0身份分发直接BL调用者；setter直接调用者各为生成器 |
-| V0.9 | 64位紧凑AMX、Native调用点、重定位名称/函数对、局部状态约束 | [设计](gsae-v0.9.md)，[Run](https://github.com/969981/SWSH_Resources/actions/runs/47782050994) 已提交，真实流水线验收待完成；三份真实AMX已独立顺序解码 |
+| V0.9 | 64位紧凑AMX、Native调用点、重定位名称/函数对、局部状态约束 | [设计](gsae-v0.9.md)，[Run](https://github.com/969981/SWSH_Resources/actions/runs/47782050994) 双版成功；39项合成测试通过；三份AMX完整解码且边界错误0；每版11名称/函数对、51调用关联、5分发入向引用 |
 
 V0.5 细项：剑/盾 memory defs 669332/669338，loads 680283/680297，phi 1800116/1800146，强更新 55499/55500。V0.6 摘要效果 609259/609273，CALL_MEMORY_USE 469904/469912，DEF 252060/252060。V0.7 字段访问 1010032/1010047，解引用路径 227649/227653，heap field accesses 370/370，heap cells 323/323，含字段分配点76/76，setter逆切26/26，setter参数逆切8/8，getter正切600/600。V0.8 局部图选择1322、处理1321；getter上下文状态704，阻止错误上下文边9。计数是各分析模型输出，不能解释为真实动态调用次数。
 
@@ -92,3 +92,9 @@ V0.5 细项：剑/盾 memory defs 669332/669338，loads 680283/680297，phi 1800
 3. 验证分支 state 的生产者、取值范围、首次新建和恢复读档区别。
 4. 连接 ID32 字段到首次存档序列化；如静态证据不足，用只读断点观察四个画面节点并记录 actual state 和首次写入位置。
 5. 所有生成产物有源身份与 SHA256；GitHub Actions 临时产物有保留期限，基线 SQLite 到期后使用已有 split 数据恢复。长期结论以本研究文档为准，不依赖临时下载链接。PR #6 仍未合并。
+
+## 2026-12-07 V0.9 双版真实验收补录
+
+[Run 47782050994](https://github.com/969981/SWSH_Resources/actions/runs/47782050994) 双版 job 成功；[合成测试](https://github.com/969981/SWSH_Resources/actions/runs/47782020436) 39/39。两版均使用同三份剑版 AMX，分别对各自 ELF 做 Native 关联。三份脚本完整顺序解码，报告的指令/分支边界错误均为0。每版11个重定位名称/函数指针对，匹配11/114个去重导入标识（9.65%），关联51/1266个静态 Native 调用点（4.03%）。身份分发原始入向引用5条/版，直接BL调用者0，直接重定位槽位0；已匹配Native候选中沿直接调用图到生成器的路径0。未知仍然未知；没有独立验证这11组已在运行时注册。需实际读 trainer_state_constraints.json 的5条原始引用及 native_registry_pairs.json 的完整地址，再判定类别。原始 UI 时机、首次存档持久化仍为 UNKNOWN。
+
+产物：[Sword](https://github.com/969981/SWSH_Resources/actions/runs/47782050994/artifacts/16043591069) / [Shield](https://github.com/969981/SWSH_Resources/actions/runs/47782050994/artifacts/16041539181)，各约2.67MB，7天保留。下一优先事项是对5条入向引用做原生指令和控制流归属审计，而非扩大候选计数。
