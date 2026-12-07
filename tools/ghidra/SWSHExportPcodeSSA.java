@@ -11,6 +11,10 @@ import ghidra.app.decompiler.DecompileOptions;
 import ghidra.app.decompiler.DecompileResults;
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
+import ghidra.program.model.address.AddressRange;
+import ghidra.program.model.listing.Instruction;
+import ghidra.program.model.symbol.Reference;
+import ghidra.program.model.pcode.HighParam;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.FunctionManager;
 import ghidra.program.model.pcode.FunctionPrototype;
@@ -100,7 +104,8 @@ public class SWSHExportPcodeSSA extends GhidraScript {
             tsv(highName(node)), tsv(highType(node)), tsv(defPc(node)),
             tsv(defMnemonic(node)), Boolean.toString(node.isConstant()),
             Boolean.toString(node.isInput()), Boolean.toString(node.isUnique()),
-            Boolean.toString(node.isAddress())
+            Boolean.toString(node.isAddress()),
+            node.getHigh() instanceof HighParam param ? Integer.toString(param.getSlot()) : ""
         ));
         writer.newLine();
     }
@@ -155,7 +160,9 @@ public class SWSHExportPcodeSSA extends GhidraScript {
             BufferedWriter edgeOut = Files.newBufferedWriter(edgesPath, StandardCharsets.UTF_8);
             BufferedWriter opOut = Files.newBufferedWriter(opsPath, StandardCharsets.UTF_8);
             BufferedWriter varOut = Files.newBufferedWriter(varsPath, StandardCharsets.UTF_8);
-            BufferedWriter statusOut = Files.newBufferedWriter(statusPath, StandardCharsets.UTF_8)
+            BufferedWriter statusOut = Files.newBufferedWriter(statusPath, StandardCharsets.UTF_8);
+            BufferedWriter rangesOut = Files.newBufferedWriter(outDir.resolve(game + "_body_ranges.tsv"), StandardCharsets.UTF_8);
+            BufferedWriter callsOut = Files.newBufferedWriter(outDir.resolve(game + "_native_calls.tsv"), StandardCharsets.UTF_8)
         ) {
             protoOut.write("game\tentry\tfunction_name\treturn_type\tparameter_count\tparameters\tcalling_convention\tno_return\tvarargs");
             protoOut.newLine();
@@ -165,11 +172,13 @@ public class SWSHExportPcodeSSA extends GhidraScript {
             edgeOut.newLine();
             opOut.write("game\tentry\tblock_index\top_index\tpc\tseq_time\topcode\tmnemonic\toutput_var\tinputs\toperation_text");
             opOut.newLine();
-            varOut.write("game\tentry\tvar_id\tspace\taddress\toffset_hex\tsize\tvarnode_text\thigh_variable\thigh_type\tdefinition_pc\tdefinition_mnemonic\tis_constant\tis_input\tis_unique\tis_address");
+            varOut.write("game\tentry\tvar_id\tspace\taddress\toffset_hex\tsize\tvarnode_text\thigh_variable\thigh_type\tdefinition_pc\tdefinition_mnemonic\tis_constant\tis_input\tis_unique\tis_address\tformal_slot");
             varOut.newLine();
             statusOut.write("game\tentry\tfunction_name\tstatus\tblock_count\tpcode_op_count\tphi_count\tparameter_count\tmessage");
             statusOut.newLine();
 
+            rangesOut.write("entry\tstart\tstop\n");
+            callsOut.write("entry\tpc\tmnemonic\ttarget\tref_type\n");
             String line;
             while ((line = entries.readLine()) != null) {
                 monitor.checkCancelled();
@@ -190,6 +199,25 @@ public class SWSHExportPcodeSSA extends GhidraScript {
                     }
                     found++;
                     functionName = function.getName();
+                    for (AddressRange range : function.getBody().getAddressRanges()) {
+                        rangesOut.write(entry + "\t" + address(range.getMinAddress()) + "\t" + address(range.getMaxAddress()) + "\n");
+                    }
+                    Iterator<Instruction> nativeInstructions = currentProgram.getListing().getInstructions(function.getBody(), true);
+                    while (nativeInstructions.hasNext()) {
+                        monitor.checkCancelled();
+                        Instruction ins = nativeInstructions.next();
+                        String mn = ins.getMnemonicString().toLowerCase(Locale.ROOT);
+                        if (!ins.getFlowType().isCall() && !mn.equals("b") && !mn.equals("br")) continue;
+                        boolean referenced = false;
+                        for (Reference ref : ins.getReferencesFrom()) {
+                            if (!ref.getReferenceType().isCall() && !ref.getReferenceType().isJump()) continue;
+                            callsOut.write(String.join("\t", entry, address(ins.getAddress()), mn, address(ref.getToAddress()), tsv(ref.getReferenceType().toString())) + "\n");
+                            referenced = true;
+                        }
+                        if (!referenced && (ins.getFlowType().isCall() || mn.equals("br"))) {
+                            callsOut.write(String.join("\t", entry, address(ins.getAddress()), mn, "", "UNRESOLVED") + "\n");
+                        }
+                    }
                     DecompileResults result = decompiler.decompileFunction(function, 120, monitor);
                     if (!result.decompileCompleted()) {
                         String message = result.getErrorMessage();
