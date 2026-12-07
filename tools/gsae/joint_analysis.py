@@ -12,6 +12,7 @@ from field_analysis import enrich_calls
 from fields import allocator_kind, FieldOrigins, analyze_fields
 from interproc import FREE_NAMES
 from joint import edges_for, field_records, vnode, mnode, bounded_slice
+from heap_graph import heap_bindings, cross_heap_edges
 
 def analyze(root,game,elf_path,db_path,out,v06=None):
     if sha(elf_path)!=ELF_SHA[game]: raise ValueError("wrong ELF")
@@ -45,6 +46,11 @@ def analyze(root,game,elf_path,db_path,out,v06=None):
             if ret: returns[entry]={tuple(x) for r in ret if r["slot"]==0 for x in r["origins"]}
     graph=sqlite3.connect(out/"semantic_graph.sqlite")
     graph.executescript("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; CREATE TABLE edges(src TEXT,dst TEXT,kind TEXT,entry TEXT,pc TEXT,ctx TEXT);")
+    graph.executescript("""
+    CREATE TABLE formal_fields(entry TEXT,slot TEXT,off INTEGER,width INTEGER,kind TEXT,node TEXT,pc TEXT);
+    CREATE TABLE heap_bindings(caller TEXT,pc TEXT,callee TEXT,slot TEXT,site TEXT,off INTEGER);
+    CREATE TABLE heap_cells(site TEXT,off INTEGER,width INTEGER,kind TEXT,node TEXT,entry TEXT,pc TEXT,ctx TEXT);
+    """)
     focus=[]; seeds=[]; anchor=set(ANCHORS[game].values())
     setter=ANCHORS[game]["setter"]
     getter="01524d00" if game=="sword" else "01524d30"
@@ -61,6 +67,7 @@ def analyze(root,game,elf_path,db_path,out,v06=None):
                 graph.executemany("INSERT INTO edges VALUES(?,?,?,?,?,?)",es)
                 counts["graph_edges"]+=len(es)
                 for e in es: counts[e[2]]+=1
+                graph.executemany("INSERT INTO heap_bindings VALUES(?,?,?,?,?,?)",heap_bindings(entry,ops,origin,calls))
                 fields=list(field_records(entry,ops,meta,origin))
                 for rec in fields:
                     counts["field_accesses"]+=1
@@ -68,7 +75,10 @@ def analyze(root,game,elf_path,db_path,out,v06=None):
                         counts["dereference_paths"]+=1
                     f.write(json.dumps(rec)+"\n")
                     for k,b,o in rec["origins"]:
-                        if k=="heap_site":
+                        if k=="formal" and -(1<<63)<=o<(1<<63):
+                            graph.execute("INSERT INTO formal_fields VALUES(?,?,?,?,?,?,?)",(entry,b,o,rec["width"],rec["kind"],mnode(entry,rec["op_id"]),rec["pc"]))
+                        if k=="heap_site" and -(1<<63)<=o<(1<<63):
+                            graph.execute("INSERT INTO heap_cells VALUES(?,?,?,?,?,?,?,?)",(b,o,rec["width"],rec["kind"],mnode(entry,rec["op_id"]),entry,rec["pc"],"local"))
                             counts["heap_field_accesses"]+=1
                             heap_members[b].add((o,rec["width"]))
                             h.write(json.dumps(dict(rec,allocation_site=b,field_offset=o))+"\n")
@@ -83,6 +93,8 @@ def analyze(root,game,elf_path,db_path,out,v06=None):
                         counts["heap_load_candidates"]+=1
                         h.write(json.dumps({"entry":entry,"kind":"HEAP_LOAD_DEF_CANDIDATE",**use})+"\n")
             graph.commit()
+    counts.update(cross_heap_edges(graph))
+    graph.commit()
     graph.executescript("CREATE INDEX src_idx ON edges(src); CREATE INDEX dst_idx ON edges(dst);")
     backward=bounded_slice(graph,seeds,True)
     # The setter memory node itself cannot connect across calls without a
@@ -101,7 +113,7 @@ def analyze(root,game,elf_path,db_path,out,v06=None):
                  "profile_consumer":"CANDIDATE_SLICE_ONLY","save_serialization":"UNKNOWN","ui_screen":"UNKNOWN"},
         "limits":["call context tags not matched on traversal; paths can mix callers",
                   "setter/getter graphs not proof of shared runtime object",
-                  "no interprocedural heap strong updates or exact MemorySSA",
+                  "cross-context heap matches are unordered candidates; no interprocedural strong updates",
                   "unknown/truncated local memory not complete"]})
     dump(out/"summary.json",{"game":game,"counts":dict(counts),"source_identity":identity,"elf_sha256":sha(elf_path),
         "allocator_candidates":len(alloc),"heap_sites_with_fields":len(heap_members),
