@@ -22,3 +22,30 @@ Shield worker correspondence not independently audited in this version (Sword-on
 
 ## Reproduction and limits
 tools/gsae/load_worker_audit.py uses original DB and ELF, readelf FDE and raw relocation targets including entries omitted by Ghidra. Tests verify BL decode, signed relative offset, FDE parse, result merge. V0.11 second run adds 18-state table extraction. No full AMX symbolic interpreter or save serialization trace. Next priority: map 18 states to branch targets, prove upper pointer table ownership, identify version-like hash field and connect player-select UI assets and save-write functions.
+
+## V0.11 第二次验收：18 项上层状态跳转表
+
+[Run 47822342462](https://github.com/969981/SWSH_Resources/actions/runs/47822342462) 剑盾全部成功，43项测试通过。验证原始 SQLite SHA、ELF SHA、跳表前导指令，18/18 目标均位于 FDE 范围内，两版地址完全相同。Ghidra VA：
+
+| State | Target |
+|---:|---|
+| 0 | 00d86cb0 |
+| 1 | 00d86edc |
+| 2 | 00d86dcc |
+| 3 | 00d87108 |
+| 4 | 00d871ac |
+| 5 | 00d86f40 |
+| 6 | 00d87228 |
+| 7 | 00d86e74 |
+| 8 | 00d871c8 |
+| 9 | 00d86da0 |
+| 10 | 00d86e1c |
+| 11 | 00d87180 |
+| 12 | 00d86d48 |
+| 13 | 00d86ecc |
+| 14 | 00d86cec |
+| 15 | 00d87c7c |
+| 16 | 00d86fa4 |
+| 17 | 00d87c14 |
+
+三处身份分发调用分别位于 case 0、7、11 的入口代码；0/11传0（请求1，main），7传1（请求2，backup）。case 0 遇 LoadResult==5 写上层状态14；case 11 前置等待条件不满足时才调用，LoadResult为2/3时写上层状态5。尚未给这18个状态命名为具体UI画面。新产物：[Sword](https://github.com/969981/SWSH_Resources/actions/runs/47822342462/artifacts/16059269125) / [Shield](https://github.com/969981/SWSH_Resources/actions/runs/47822342462/artifacts/16059549766)。
