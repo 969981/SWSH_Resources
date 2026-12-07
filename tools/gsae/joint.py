@@ -89,7 +89,9 @@ def edges_for(entry,ops,meta,memory,calls):
             yield edge(vnode(entry,a[2]),mnode(entry,op_id(r)),"STORE_VALUE",pc)
             yield edge(vnode(entry,a[1]),mnode(entry,op_id(r)),"STORE_ADDRESS",pc)
         elif k=="LOAD" and len(a)==2:
-            if out: yield edge(vnode(entry,a[1]),vnode(entry,out),"LOAD_ADDRESS",pc)
+            if out:
+                yield edge(vnode(entry,a[1]),vnode(entry,out),"LOAD_ADDRESS",pc)
+                yield edge(mnode(entry,op_id(r)),vnode(entry,out),"LOAD_VALUE",pc)
         elif out:
             for var in a:
                 if var: yield edge(vnode(entry,var),vnode(entry,out),"LOCAL_SSA",pc)
@@ -98,7 +100,7 @@ def edges_for(entry,ops,meta,memory,calls):
             yield edge(f"formal:{entry}:{m['formal_slot']}",vnode(entry,var),"FORMAL_INPUT","")
     for use in memory["uses"]:
         for definition in use["definitions"]:
-            yield edge(mnode(entry,definition),vnode(entry,use["result"]),"MEMORY_REACHING_CANDIDATE",use["pc"])
+            yield edge(mnode(entry,definition),mnode(entry,use["id"]),"MEMORY_REACHING_CANDIDATE",use["pc"])
 
 def field_records(entry,ops,meta,origin):
     defs={r["output_var"]:r for r in ops if r["output_var"]}
