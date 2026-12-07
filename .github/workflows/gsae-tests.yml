@@ -2,9 +2,9 @@ name: GSAE synthetic tests
 on:
   push:
     branches: [feat/gsae-v0.1-v0.2]
-    paths: ['tools/gsae/**', 'tests/test_gsae.py', '.github/workflows/gsae-tests.yml']
+    paths: ['tools/gsae/**', 'tests/test_gsae*.py', '.github/workflows/gsae-tests.yml']
   pull_request:
-    paths: ['tools/gsae/**', 'tests/test_gsae.py', '.github/workflows/gsae-tests.yml']
+    paths: ['tools/gsae/**', 'tests/test_gsae*.py', '.github/workflows/gsae-tests.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,9 +19,9 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /tools/gsae/
-            /tests/test_gsae.py
+            /tests/test_gsae*.py
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: python -m compileall -q tools/gsae
-      - run: python -m unittest discover -s tests -p test_gsae.py -v
+      - run: python -m unittest discover -s tests -p 'test_gsae*.py' -v
