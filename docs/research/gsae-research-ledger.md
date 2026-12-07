@@ -1,0 +1,94 @@
+---
+tags: [SWSH, GSAE, TrainerID, ARM64, AMX, SSA]
+date: 2026-12-07
+game_version: "1.3.2"
+status: "STATIC_CORE_CONFIRMED / UI_TIMING_UNKNOWN / PERSISTENCE_UNKNOWN"
+---
+
+# 剑盾训练家 ID 生命周期：GSAE V0.1–V0.9 研究总档案
+
+## 1. 研究目标与证据分级
+
+问题：新建用户时，训练家 ID 在游戏启动、语言选择、外观/姓名确认还是首次存档之前生成？需要建立 UI 回调 → 原生状态分发 → RNG → ID32 STORE → Profile → Save 的可复查证据链。
+
+- CONFIRMED_STATIC：仓库原始指令、反编译、数据布局可相互验证；不代表运行时观察。
+- CANDIDATE：静态引用、摘要、符号对象或名称 Hash 关联，尚未证明动态目标、时序或对象唯一性。
+- UNKNOWN：无足够证据。分析未命中不代表不存在。
+- 所有原始 NSO、ELF、RomFS 保持只读；所有地址区分 Ghidra VA 和 Main RVA。
+
+## 2. 基线及关键地址
+
+Ghidra 12.2 Run [42771375134](https://github.com/969981/SWSH_Resources/actions/runs/42771375134)，IMAGE_BASE=0x100000。ELF SHA256：
+- Sword: 4eaf6667a06d385db243b11f99207bbd3be293d58bfc6d55a355691333c81f43
+- Shield: a6045f506af68254a434cc9c33658d5ec3171d18c55b0122b44fc645c347812a
+
+| 功能 | Sword Main RVA | Shield Main RVA |
+|---|---|---|
+| 身份状态分发 | C87D80 | C87D80 |
+| 两处生成器调用点 | C87F18 / C87F4C | C87F18 / C87F4C |
+| 生成器 | F06F50 | F06F80 |
+| CSPRNG BL | F06F98 | F06FC8 |
+| Setter BL | F06FA4 | F06FD4 |
+| Setter | 1424CF0 | 1424D20 |
+| Getter | 1424D00 | 1424D30 |
+| 显示 ID Getter | 1424D10 | 1424D40 |
+
+四字节 CSPRNG 输出通过 W1 传入 setter，原始 ID32 写到 status+0x100，指令 STR W1,[X0,#0x100]；显示 ID=ID32 % 1000000；TID16=ID32&0xffff，SID16=ID32>>16。不是 Nintendo Account ID。MyStatus 数据区在 status+0x60，原始 ID 在 MyStatus+0xA0。已知原生链：Read64(main+0x02610798) → holder；Read64(holder) → manager；Read64(manager+0x1E8) → status；Read32(status+0x100) → ID32。资料快照 0x1C4 字节，display ID 在临时记录+0x1C，复制至 profile+0x60 后推得 profile+0x7C，持久化未知。
+
+原始详证见 [28](../obsidian/SWSH-v1.3.2/28-剑盾训练家ID-双版ELF与Ghidra逐行审计.md)、[29](../obsidian/SWSH-v1.3.2/29-剑盾训练家ID-双版ARM64指令与盾版C.md)、[30](../obsidian/SWSH-v1.3.2/30-剑盾训练家ID-Heap地址与Main原生指针链.md)。剑版分发 C 见 [00d87d80.c](../../derived/v1.3.2/Ghidra_12.2_Run_42771375134/sword/c/00/00d87d80.c)。
+
+## 3. 已证明的局部状态约束
+
+requested = flag bit0 ? 2 : 1；state=FUN_0153D5A0(manager,requested)；this+0x94=state。state==4 调用清零辅助函数。仅当 (state|1)!=3（即 state 不为2或3）进入生成器分支；2/3 分支走现有资料逻辑，flag bit0=0 时读取既有 ID。生成器两处 BL 对应可选对象空/非空分支，不代表随机两次。数字状态的业务命名尚未证明。
+
+| state | 生成器分支 | 现有 ID 读取（flag bit0=0） | state4 清零 |
+|---|---|---|---|
+| 0/1 | 是 | 否 | 否 |
+| 2/3 | 否 | 是 | 否 |
+| 4 | 是 | 否 | 是 |
+| 其他 | 是 | 否 | 否 |
+
+条件表是分发函数内的逻辑推论，不证明所有状态可达，也不证明上游 UI 时机。
+
+## 4. GSAE 研发历史（真实执行记录）
+
+| 版本 | 建设内容 | 运行记录及限制 |
+|---|---|---|
+| V0.1–0.2 | 全函数索引、双向调用图、分片导出、局部 SSA、UI Hash 候选 | [设计文档](gsae-v0.2.md)，早期仅50优先函数/版，未做全量 |
+| V0.3 | 精确 Ghidra body、原生调用点、形参槽位、间接调用候选 | [设计](gsae-v0.3.md)，[Run 47773593186](https://github.com/969981/SWSH_Resources/actions/runs/47773593186) 16/16 分片成功；实际剑47980/47983、盾47981/47984 成功反编译 |
+| V0.4 | 符号对象来源、返回值、may-reaching memory definitions | [设计](gsae-v0.4.md)，[Sword Run](https://github.com/969981/SWSH_Resources/actions/runs/47774909027)，Shield 在 V0.5 补齐；返回绑定剑138955/盾138957；虚表 STORE 0 |
+| V0.5 | 字段级内存、强弱更新、分配点、构造候选 | [设计](gsae-v0.5.md)，[Run](https://github.com/969981/SWSH_Resources/actions/runs/47776198275) 双版通过；每版84分配点、3分配符号、1374预算截断函数、0构造关联 |
+| V0.6 | RELA/RELRO 指针表、跨函数摘要、包装分配器及生命周期 | [设计](gsae-v0.6.md)，[Run](https://github.com/969981/SWSH_Resources/actions/runs/47778547787) 双版通过；每版116551解析重定位、4258未知、3711连续指针表；0 vptr关联/0新包装器；12轮未收敛，全部摘要含未知 |
+| V0.7 | 跨函数 SSA、成员路径、堆字段图及切片 | [设计](gsae-v0.7.md)，[Run](https://github.com/969981/SWSH_Resources/actions/runs/47779671535) 双版通过；图边28661229/28661525，堆跨函数候选62/62，setter锚点1/1；切片截断。注意实际产物名误标 GSAE-V06-sword/shield，以 Run ID 区分 |
+| V0.8 | 原生 ADR/ADD/STR 验证、调用帧匹配、AMX导入/UI候选 | [设计](gsae-v0.8.md)，[Run](https://github.com/969981/SWSH_Resources/actions/runs/47780758140) 双版通过；每版617有xref的指针表，126268地址页候选，0连续VPtr写入、0 Native邻近Hash候选、0 UI字面匹配、0身份分发直接BL调用者；setter直接调用者各为生成器 |
+| V0.9 | 64位紧凑AMX、Native调用点、重定位名称/函数对、局部状态约束 | [设计](gsae-v0.9.md)，[Run](https://github.com/969981/SWSH_Resources/actions/runs/47782050994) 已提交，真实流水线验收待完成；三份真实AMX已独立顺序解码 |
+
+V0.5 细项：剑/盾 memory defs 669332/669338，loads 680283/680297，phi 1800116/1800146，强更新 55499/55500。V0.6 摘要效果 609259/609273，CALL_MEMORY_USE 469904/469912，DEF 252060/252060。V0.7 字段访问 1010032/1010047，解引用路径 227649/227653，heap field accesses 370/370，heap cells 323/323，含字段分配点76/76，setter逆切26/26，setter参数逆切8/8，getter正切600/600。V0.8 局部图选择1322、处理1321；getter上下文状态704，阻止错误上下文边9。计数是各分析模型输出，不能解释为真实动态调用次数。
+
+## 5. AMX 实测与参考资料
+
+剑版 RomFS 的 init_scr/main_event_0020/main_event_0030：magic F1E1、版本10、flags 0x1c、64位紧凑单元；12字节导入记录，u64零字段和u32名称标识候选。总180条，去重114。独立读取真实文件、解压及按参考布局顺序解析结果：
+
+| 文件 | 文件大小 | 解压长度 | 指令 | Native调用点 | 导入 |
+|---|---:|---:|---:|---:|---:|
+| init_scr | 19058 | 55128 | 2688 | 847 | 41 |
+| main_event_0020 | 23232 | 60720 | 3625 | 292 | 83 |
+| main_event_0030 | 12007 | 33400 | 1886 | 127 | 56 |
+
+三份解压长度与hea-cod一致，顺序解析覆盖code区，Native索引无越界。使用公开参考名称字典与 h=(h*131)^byte 的32位算法匹配全部180条导入；这不是本仓库 ELF 注册表独立恢复结果。init_scr 中 GetPublicRand 3处 (0x188/0x1C0/0x210)、FlagSet 685、FlagReset 37、WorkSet 37、FixGameTime_ 7；与原生训练家 CSPRNG 的关系尚未知。main_event_0020 中 CallReloadPlayer 1处，亦不等于首次创建。静态调用点计数不等于运行次数。
+
+外部研究参考（独立实现，没有复制其代码或名称字典）：[lincoln-lm/swsh-pawn-decomp](https://github.com/lincoln-lm/swsh-pawn-decomp)，[Decryptu/pokeldn field scripts](https://github.com/Decryptu/pokeldn/blob/main/docs/swsh.md)。后者的注册器地址只作为外部候选，须独立验证地址坐标系。
+
+## 6. UI 资源与结论
+
+语言表19条，角色选择表12条。外观 E7EB860B13C9CE0A；确认 E7EB850B13C9CC57；名字 E7EB830B13C9C8F1；是470C8CD3FD212F80；否E910280B14C2BD8A；添加完毕E7E8810B13C78FB4；正在记录E7F2730B13CFCC6F；自动记录E7F2720B13CFCABC。V0.8 在 ELF 中字面扫描无匹配，不能排除运行时资源索引/哈希计算。盾版暂复用剑版资源作为跨版候选。
+
+**截至本次归档：可以确定 ID32 生成和写入的原生节点、分发条件和读取/显示逻辑；不能确定首次进入哪一个游戏画面时执行。** 身份分发没有直接BL调用者不等于没有调用，优先查地址引用、重定位槽位、虚表/回调分发及 UI 状态机。首次序列化、保存持久化、实际 Status 对象生命周期仍待证明。运行中所有候选与未知均保留，不将流水线成功误写成结论通过。
+
+## 7. 后续验收门槛与复现
+
+1. 核验 Native 注册名称/指针槽位及注册/分发函数引用，验证实际 script native index 到原生地址。
+2. 反向查身份分发的非BL引用与间接回调，结合 UI 状态机；仅可达性不构成操作顺序证明。
+3. 验证分支 state 的生产者、取值范围、首次新建和恢复读档区别。
+4. 连接 ID32 字段到首次存档序列化；如静态证据不足，用只读断点观察四个画面节点并记录 actual state 和首次写入位置。
+5. 所有生成产物有源身份与 SHA256；GitHub Actions 临时产物有保留期限，基线 SQLite 到期后使用已有 split 数据恢复。长期结论以本研究文档为准，不依赖临时下载链接。PR #6 仍未合并。
