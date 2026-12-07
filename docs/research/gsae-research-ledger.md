@@ -98,3 +98,7 @@ V0.5 细项：剑/盾 memory defs 669332/669338，loads 680283/680297，phi 1800
 [Run 47782050994](https://github.com/969981/SWSH_Resources/actions/runs/47782050994) 双版 job 成功；[合成测试](https://github.com/969981/SWSH_Resources/actions/runs/47782020436) 39/39。两版均使用同三份剑版 AMX，分别对各自 ELF 做 Native 关联。三份脚本完整顺序解码，报告的指令/分支边界错误均为0。每版11个重定位名称/函数指针对，匹配11/114个去重导入标识（9.65%），关联51/1266个静态 Native 调用点（4.03%）。身份分发原始入向引用5条/版，直接BL调用者0，直接重定位槽位0；已匹配Native候选中沿直接调用图到生成器的路径0。未知仍然未知；没有独立验证这11组已在运行时注册。需实际读 trainer_state_constraints.json 的5条原始引用及 native_registry_pairs.json 的完整地址，再判定类别。原始 UI 时机、首次存档持久化仍为 UNKNOWN。
 
 产物：[Sword](https://github.com/969981/SWSH_Resources/actions/runs/47782050994/artifacts/16043591069) / [Shield](https://github.com/969981/SWSH_Resources/actions/runs/47782050994/artifacts/16041539181)，各约2.67MB，7天保留。下一优先事项是对5条入向引用做原生指令和控制流归属审计，而非扩大候选计数。
+
+## V0.10 专项修订（2026-12-07）
+
+[专项文档](gsae-v0.10.md) / [运行记录](https://github.com/969981/SWSH_Resources/actions/runs/47789609665)。本轮直接下载 V0.9 剑盾两个 ZIP，逐文件核对 SHA256SUMS 通过，实际入向引用完全一致：00d86cb8、00d86e7c、00d87194 为 UNCONDITIONAL_CALL（is_call=1），022275e4 为 INDIRECTION，024122c0 为 DATA。此前零直接调用者只是旧图的结果，与原始引用冲突；不能视为没有调用者。原生指令和函数归属待本轮流水线核验。实际读取剑版 FUN_0153d5a0 及相关 C，确认状态由 load process 异步加载任务的 worker+0x350（4字节）产生，worker+0x2fa bit0 是完成标志，构造初始化结果1；0 可由任务创建失败/任务请求不匹配/空worker返回。任务包装大小0x10，工作对象分配0x380；请求类型在包装+0和worker+0x2fc。2/3仍只确认进入既有资料分支，4触发辅助回调及生成器，不给未经验证的业务命名。当前 UI 时机、保存持久化仍未知。V0.10 工具将审计精确引用窗口、worker表、候选结果写入及全量AMX清单。原始文件不改，PR未合并。
