@@ -32,3 +32,9 @@ Outputs: amx_disassembly.json, native_registry_pairs.json, script_native_binding
 3. Trainer state: locate non-direct dispatcher references, prove path from UI event and state-producing function to ID setter.
 4. Persistence: trace raw ID field through save serialization and first committed save.
 5. Only state exact generation screen after evidence closes the chain. Current status UNKNOWN. PR #6 remains unmerged.
+
+## 2026-12-07 V0.9 双版真实验收补录
+
+[Run 47782050994](https://github.com/969981/SWSH_Resources/actions/runs/47782050994) 双版 job 成功；[合成测试](https://github.com/969981/SWSH_Resources/actions/runs/47782020436) 39/39。两版均使用同三份剑版 AMX，分别对各自 ELF 做 Native 关联。三份脚本完整顺序解码，报告的指令/分支边界错误均为0。每版11个重定位名称/函数指针对，匹配11/114个去重导入标识（9.65%），关联51/1266个静态 Native 调用点（4.03%）。身份分发原始入向引用5条/版，直接BL调用者0，直接重定位槽位0；已匹配Native候选中沿直接调用图到生成器的路径0。未知仍然未知；没有独立验证这11组已在运行时注册。需实际读 trainer_state_constraints.json 的5条原始引用及 native_registry_pairs.json 的完整地址，再判定类别。原始 UI 时机、首次存档持久化仍为 UNKNOWN。
+
+产物：[Sword](https://github.com/969981/SWSH_Resources/actions/runs/47782050994/artifacts/16043591069) / [Shield](https://github.com/969981/SWSH_Resources/actions/runs/47782050994/artifacts/16041539181)，各约2.67MB，7天保留。下一优先事项是对5条入向引用做原生指令和控制流归属审计，而非扩大候选计数。
