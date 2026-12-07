@@ -1,6 +1,6 @@
 """Bounded interprocedural effects, allocator wrappers, lifetime evidence."""
 from collections import defaultdict
-from objects import UNKNOWN, cap, op_id, size_of
+from objects import Origins, UNKNOWN, cap, op_id, size_of
 from fields import direct_target, FieldOrigins, allocator_kind
 
 FREE_NAMES={"free","operator delete","operator delete[]","_ZdlPv","_ZdaPv","_ZdlPvm","_ZdaPvm"}
@@ -8,6 +8,7 @@ LIMIT=128
 
 def local_summary(entry,ops,meta,calls,allocators):
     origin=FieldOrigins(ops,meta,calls,allocators=allocators)
+    return_origin=Origins(ops,meta)
     effects=set(); sites=[]; returns=[]; unknown=False
     for r in ops:
         args=r["inputs"].split(","); kind=r["mnemonic"]
@@ -25,7 +26,7 @@ def local_summary(entry,ops,meta,calls,allocators):
                           "args":[sorted(origin.get(a)) for a in args[1:]],
                           "out":r["output_var"]})
         elif kind=="RETURN":
-            returns.append(sorted(origin.get(args[1])) if len(args)==2 else [UNKNOWN])
+            returns.append(sorted(return_origin.get(args[1])) if len(args)==2 else [UNKNOWN])
     return {"entry":entry,"effects":sorted(effects)[:LIMIT],"unknown":unknown or len(effects)>LIMIT,
             "calls":sites,"returns":returns}
 
@@ -40,7 +41,7 @@ def wrappers(summaries,seeds,max_rounds=12):
             site_map={c["id"]:c for c in s["calls"]}
             targets=set(); ok=True
             for ret in s["returns"]:
-                # Allocator returns carry both heap-site and UNKNOWN in FieldOrigins.
+                # Independent return provenance retains the exact call result site.
                 if len(ret)!=1 or ret[0][0]!="call_return" or ret[0][2]!=0:
                     ok=False; break
                 c=site_map.get(ret[0][1],{})
