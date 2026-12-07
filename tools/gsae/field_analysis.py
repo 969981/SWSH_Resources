@@ -42,7 +42,9 @@ def analyze(root,game,elf_path,out,db_path=None):
         if sha(db_path)!=identity[0]: raise ValueError("SQLite source mismatch")
         with connect(db_path) as db:
             for entry,name in db.execute("SELECT entry,name FROM functions"):
-                if allocator_kind(name or ""): allocators[address(entry)]=name
+                if allocator_kind(name or ""):
+                    try: allocators[address(entry)]=name
+                    except (ValueError,TypeError): pass
             for entry,name in db.execute("SELECT addr,name FROM symbols WHERE symbol_type='Function' OR symbol_type='FUNCTION'"):
                 if allocator_kind(name or ""):
                     try: allocators[address(entry)]=name
