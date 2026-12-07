@@ -36,7 +36,9 @@ class Origins:
         self.returns=returns or {}
         self.memo={}
     def get(self,var,active=frozenset(),budget=48):
-        if not var or budget<=0 or var in active: return {UNKNOWN}
+        if not active: self.visits=0
+        self.visits+=1
+        if self.visits>256 or not var or budget<=0 or var in active: return {UNKNOWN}
         if var in self.memo: return self.memo[var]
         m=self.meta.get(var,{})
         op=self.defs.get(var)
@@ -178,8 +180,8 @@ class ElfPointers:
                 self.segs.append((va,off,fs))
         self.cache={}
     def read(self,gva):
-        offsets={off+v-va for v in (gva,gva-self.base)
-                 for va,off,fs in self.segs if va<=v and v+8<=va+fs}
+        v=gva-self.base
+        offsets={off+v-va for va,off,fs in self.segs if va<=v and v+8<=va+fs}
         if len(offsets)!=1: return None
         return struct.unpack_from("<Q",self.data,next(iter(offsets)))[0]
     def target(self,v):
@@ -208,7 +210,7 @@ def vtable_stores(ops,origins,elf):
             slots=elf.table(v)
             if slots:
                 yield {"entry":op["entry"],"pc":op["pc"],"object_locations":sorted(loc),
-                       "table_address":f"{v:08x}","slots":slots,
+                       "table_address":f"{v:08x}","slots":slots,"store_id":op_id(op),
                        "evidence":"CANDIDATE_RAW_READONLY_POINTER_RUN_STORE",
                        "limits":"no relocations, object type or constructor proof"}
 
@@ -233,6 +235,7 @@ def virtual_loads(ops,origins,memory,tables):
         if not first: continue
         for _,_,slot in (x for x in origins.get(a[1]) if x[0]=="constant"):
             for table in tables:
+                if table["store_id"] not in first["may_defs"]: continue
                 if not set(map(tuple,first["location"]))&set(map(tuple,table["object_locations"])): continue
                 for s in table["slots"]:
                     if s["offset"]==slot:
