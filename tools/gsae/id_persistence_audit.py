@@ -2,7 +2,6 @@
 import argparse,struct,json,subprocess,re
 from collections import defaultdict,deque
 from pathlib import Path
-from capstone import Cs,CS_ARCH_ARM64,CS_MODE_LITTLE_ENDIAN
 from gsae import ELF_SHA,sha,connect,dump
 from startup_constructor import DB_HASH
 from relocated_elf import RelocatedElf
@@ -25,6 +24,7 @@ def key_materialization(w1,w2):
     return (((w1>>5)&0xffff)<<(h1*16))|(((w2>>5)&0xffff)<<(h2*16))
 
 def main():
+    from capstone import Cs,CS_ARCH_ARM64,CS_MODE_LITTLE_ENDIAN
     p=argparse.ArgumentParser()
     for n in ("elf","db","scene","out"):p.add_argument("--"+n,type=Path,required=True)
     p.add_argument("--game",choices=["sword","shield"],required=True);a=p.parse_args()
