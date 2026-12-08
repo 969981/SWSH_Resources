@@ -1,0 +1,70 @@
+name: GSAE V0.18 runtime probe static acceptance
+on:
+  push:
+    branches: [feat/gsae-v0.1-v0.2]
+    paths: ['.github/workflows/gsae-id-runtime.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-probes:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        game: [sword, shield]
+    env:
+      GAME: ${{ matrix.game }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/gsae/
+            /tests/test_gsae*.py
+            /scripts/swsh_id32_gdb_capture.py
+            /v1.3.2/0/sword_main.elf
+            /v1.3.2/0/shield_main.elf
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Synthetic acceptance and syntax check (not a runtime game test)
+        run: |
+          python -m unittest discover -s tests -p 'test_gsae*.py' -v
+          python -m py_compile scripts/swsh_id32_gdb_capture.py
+      - name: Check every hardware probe against original ELF bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=tools/gsae python - <<'PY'
+          import os,json,hashlib
+          from pathlib import Path
+          from runtime_id_trace import ELF_SHA,probes
+          from relocated_elf import RelocatedElf
+          g=os.environ["GAME"]
+          p=Path(f"v1.3.2/0/{g}_main.elf")
+          digest=hashlib.sha256(p.read_bytes()).hexdigest()
+          assert digest==ELF_SHA[g], "wrong input ELF"
+          elf=RelocatedElf(p,[])
+          records=[]
+          for name,(rva,h) in probes(g,"full").items():
+              off=elf.offset(rva,4)
+              assert off is not None, name
+              assert any(v<=rva<v+fs and flags&1 for v,fo,fs,ms,flags in elf.loads), name
+              actual=elf.data[off:off+4].hex()
+              assert actual==h,(name,actual,h)
+              records.append({"name":name,"rva":rva,"bytes":actual})
+          out=Path(os.environ["RUNNER_TEMP"])/"v18"
+          out.mkdir()
+          data={"game":g,"elf_sha256":digest,"verified_probes":len(records),"probes":records,"source":"STATIC_ELF_ONLY","runtime_observed":False}
+          (out/"probe_audit.json").write_text(json.dumps(data,indent=2)+"\n")
+          print(json.dumps(data))
+          PY
+          (cd "$RUNNER_TEMP/v18" && sha256sum probe_audit.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GSAE-V18-static-${{ matrix.game }}
+          path: ${{ runner.temp }}/v18
+          retention-days: 7
