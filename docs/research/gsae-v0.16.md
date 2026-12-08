@@ -21,3 +21,9 @@ Original ELF/SQLite SHA verified. [Run 47963494035](https://github.com/969981/SW
 Need verify actual scheduler invocation with X1=global manager, hash key business name and writers, first path indirect/bulk writes to flag, normal startup values, Status reset/load and first successful file commit. Follow-up context setup and scheduler workflow submitted to inspect raw setup and registration bodies. No original game files modified; PR #6 unmerged.
 
 [Expanded Sword artifact](https://github.com/969981/SWSH_Resources/actions/runs/47963973135/artifacts/16123399606) / [Shield](https://github.com/969981/SWSH_Resources/actions/runs/47963973135/artifacts/16124813443).
+
+## V0.16 最终补充验收：计算地址清零及调度器构造
+[第三轮双版本运行 47964394888](https://github.com/969981/SWSH_Resources/actions/runs/47964394888) 成功；Sword artifact 16125306061、Shield artifact 16125970091 已下载并逐文件 SHA256 验证。两版均审计618个焦点函数，1046个直接偏移候选（663读、383写）、1457全局上下文地址候选、7个锚点调用；扩展立即数候选剑32/盾50（并非真实标志访问次数）。
+剑版 01006730 的原生指令 01006d70 ADD X8,X19,#0x561，后续 01006e58 STRH WZR,[X8]，覆盖 Context+561/+562，盾版对应 01006da0/01006e88。该函数由管理器创建上下文后通过 thunk 01006720/01006750 调用，证实第二个初始化清零来源，不能仅靠直接STRB扫描。该候选对象的构造清零与第二状态机置1已分别确认；第一路径是否间接置位仍 UNKNOWN。
+调度容器构造剑010194a0/盾010194d0：保留构造参数X1于X20；剑010194c8/盾010194f8 STR X20,[X19,#0x60] 将父管理器保存于容器+60。调用方管理器初始化 C 中该构造函数的X1=param_1。容器+78/+80初始化清零，后续第一和第二对象注册分别写入这些槽位。由此补充父管理器关系，但尚未恢复调度器实际将父管理器传入 State 更新函数X1的指令，不能视为同一动态实例的最终证明。
+最终产物：[剑](https://github.com/969981/SWSH_Resources/actions/runs/47964394888/artifacts/16125306061) / [盾](https://github.com/969981/SWSH_Resources/actions/runs/47964394888/artifacts/16125970091)。原始游戏文件不变，PR #6 未合并。结论仍为条件性的两阶段生成模型，首次持久化和正常新建路径的最终ID等值性未知。
