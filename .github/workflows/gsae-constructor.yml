@@ -1,4 +1,4 @@
-name: GSAE V0.13 startup constructor and scene audit
+name: GSAE V0.13 startup constructor, scene vtables and caller audit
 on:
   push:
     branches: [feat/gsae-v0.1-v0.2]
