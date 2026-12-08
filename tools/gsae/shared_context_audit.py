@@ -69,7 +69,7 @@ def main():
                 if b and b[1] in wanted:
                     calls.append({"pc":f"{pc:08x}","target":f"{b[1]:08x}","kind":b[0],"owners":ownstr(pc),"window":dis(pc-32,pc+20)})
                 # Candidate immediate materializations, not resolved uses.
-                if (w&0x7f800000==0x52800000 and ((w>>21)&3)==0 and ((w>>5)&0xffff) in (0x562,0x51a)) or (w&0xff800000==0x91000000 and not w&0x400000 and ((w>>10)&0xfff) in (0x562,0x51a)):
+                if (w&0x7f800000==0x52800000 and ((w>>21)&3)==0 and ((w>>5)&0xffff) in (0x560,0x561,0x562,0x518,0x519,0x51a)) or (w&0xff800000==0x91000000 and not w&0x400000 and ((w>>10)&0xfff) in (0x562,0x51a)):
                     immediate_candidates.append({"pc":f"{pc:08x}","owners":ownstr(pc),"window":dis(pc-12,pc+36)})
                 ar=address_load(w,pc)
                 if ar and ar[1]&~0xfff==globpage:
@@ -81,7 +81,7 @@ def main():
         # Include exact functions containing immediate hits or wrapper calls;
         # do not equate same offset with same object.
         focus={int(e,16) for r in hits+calls for e in r["owners"]}
-        focus|=wanted|{0xd87d80,0xd8b560,0xd8b600,0xd8b470,0xd8b4d0}
+        focus|=wanted|{0xd87d80,0xd8b560,0xd8b600,0xd8b470,0xd8b4d0,0x1006730+delta,0x10194a0+delta,0x10195a0+delta,0x1019670+delta}
         rows=[]
         for e in sorted(focus):
             if e not in entries:continue
