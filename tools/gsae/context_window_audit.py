@@ -66,7 +66,7 @@ def main():
         tables[name]={"got":hx(got),"header":hx(table),"slots":slots}
     # The scheduler's task object constructors and nearby FDEs are retained
     # independently of old Ghidra's missing bodies.
-    sched_roots={0x10194a0+delta,0x10195a0+delta,0x1019670+delta,0x1019f90+delta,0x101a5c0+delta}
+    sched_roots={0x1018fe0+delta,0x10194a0+delta,0x10195a0+delta,0x1019670+delta,0x1019f90+delta,0x101a5c0+delta}
     sched_roots.update(int(s["target"],16) for s in tables["scheduler"]["slots"] if s["fde_entry"])
     sched_roots.update(e for e in entries if 0x1019700+delta<=e<0x101a8a0+delta)
     scheduler=[]
@@ -93,7 +93,7 @@ def main():
             for r in kills:after.pop(r,None)
             parts=[x.strip() for x in d.split(",")]
             # MOV Xd,Xn or ADD/SUB Xd,Xn,#imm, with optional shifted immediate.
-            if m=="mov" and len(parts)==2 and parts[0].startswith("x") and reg(parts[1]) in state:
+            if m=="mov" and len(parts)==2 and parts[0].startswith("x") and parts[1].startswith("x") and reg(parts[1]) in state:
                 after[parts[0]]=state[reg(parts[1])]
             elif m in ("add","sub") and len(parts) in (3,4) and parts[0].startswith("x") and reg(parts[1]) in state and parts[2].startswith("#"):
                 try:
@@ -166,5 +166,14 @@ def main():
       "unresolved_context_calls":len(unresolved),"unknown_address_candidates":sum(len(r["unknown"]) for r in reports),
       "truncated_functions":sum(r["truncated"] for r in reports),"queue_truncated":bool(q),
       "verdict":"UNKNOWN","limits":"Argument-derived witness search; not full interprocedural may-write analysis. No stack spills/loads, global reload provenance, indirect dispatch, context alias through heap/return, caller-side scene lifetimes, or arbitrary bulk-copy range analysis."}
+    # Preserve the known third call via stack reload, even if the witness
+    # analysis does not model stack memory. No claim of automatic alias proof.
+    helper=0x100a950+delta;leaf=0x1009f80+delta
+    stack_calls=[]
+    for i in ins(helper):
+        if i.mnemonic=="bl" and bl_target(i.address,int.from_bytes(i.bytes,"little"))==leaf:
+            stack_calls.append({"pc":hx(i.address),"window":[[hx(x.address),x.bytes.hex(),x.mnemonic,x.op_str] for x in ins(helper) if i.address-24<=x.address<=i.address+8]})
+    save("helper_call_windows",stack_calls)
+    summary["helper_raw_call_sites"]=len(stack_calls)
     save("summary",summary);print(json.dumps(summary))
 if __name__=="__main__":main()
