@@ -42,11 +42,15 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/gsae-download" "$RUNNER_TEMP/gsae-out" "$RUNNER_TEMP/db"
           gh run download 42771375134 -R "$GITHUB_REPOSITORY" -n "SWSH-$GAME-sqlite" -D "$RUNNER_TEMP/db"
+      - name: Install pinned ARM64 disassembler
+        run: python -m pip install capstone==5.0.3
       - name: Recover startup constructors and scene factory bodies
         shell: bash
         run: |
           set -euo pipefail
           python tools/gsae/startup_constructor.py --game "$GAME" --elf "v1.3.2/0/${GAME}_main.elf" --db "$RUNNER_TEMP/db/$GAME.sqlite" --out "$RUNNER_TEMP/gsae-out/audit"
+          python tools/gsae/startup_raw_fde.py --game "$GAME" --elf "v1.3.2/0/${GAME}_main.elf" --db "$RUNNER_TEMP/db/$GAME.sqlite" --out "$RUNNER_TEMP/gsae-out/raw"
+          cat "$RUNNER_TEMP/gsae-out/raw/summary.json"
           cat "$RUNNER_TEMP/gsae-out/audit/summary.json" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Compress and hash derived outputs
         if: always()
