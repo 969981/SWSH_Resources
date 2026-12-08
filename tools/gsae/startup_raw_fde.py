@@ -52,10 +52,43 @@ def main():
                     if w2&0xffc00000==0xf9400000 and (w2>>5)&31==reg:val=base+((w2>>10)&0xfff)*8
                     if val in targets:
                         hits.append({"pc":f"{pc:08x}","use":f"{pc+j*4:08x}","target":f"{val:08x}","gap":j,"owners":[f"{lo:08x}" for lo,hi in own(pc)]})
+        # State 1 factory installs these three relocated tables; enumerate
+        # all executable slots within bounded table windows. Exact class
+        # boundaries beyond the installed address points remain candidates.
+        scene_tables=[]
+        scene_roots=set()
+        for slot,points in [(0x271e508,[0x10,0xf0,0x130]),(0x271e510,[0x10]),(0x271e520,[0x10])]:
+            base=resolved(elf,slot)
+            row={"got":f"{slot:08x}","base":f"{base:08x}" if base else None,"installed_address_points":points,"slots":[]}
+            if base:
+                for off in range(0,max(points)+0x80,8):
+                    t=resolved(elf,base+off)
+                    if t is None:continue
+                    if not any(v<=t-elf.base<v+fs and flags&1 for v,fo,fs,ms,flags in elf.loads):continue
+                    row["slots"].append({"offset":off,"target":f"{t:08x}"})
+                    if any(lo==t for lo,hi in own(t)):scene_roots.add(t)
+            scene_tables.append(row)
+        print("SCENE_TABLES",json.dumps(scene_tables))
         roots={0xd88af0,0xd88880,0x107fb00,0x1081a40,0x1081db0}
+        roots.update(scene_roots)
+        # Resolve direct BL references to derived constructor and explicit UI
+        # initialization anchors, independent of baseline Ghidra coverage.
+        direct_incoming=[]
+        wanted={0xd86960,0xd88af0,0x107fb00}
+        if a.game=="shield":wanted.add(0x107fb30)
+        for va,off,fs,ms,flags in elf.loads:
+            if not flags&1:continue
+            for i,(w,) in enumerate(struct.iter_unpack("<I",memoryview(elf.data)[off:off+fs-fs%4])):
+                if w&0xfc000000!=0x94000000:continue
+                pc=va+elf.base+i*4;t=bl_target(pc,w)
+                if t in wanted:
+                    o=[f"{lo:08x}" for lo,hi in own(pc)]
+                    direct_incoming.append({"pc":f"{pc:08x}","target":f"{t:08x}","owners":o})
+                    roots.update(int(x,16) for x in o)
+        print("DIRECT_INCOMING",json.dumps(direct_incoming))
         roots.update(int(x,16) for h in hits for x in h["owners"])
         q=deque((x,0) for x in sorted(roots));seen=set();records=[]
-        while q and len(seen)<100:
+        while q and len(seen)<240:
             entry,depth=q.popleft()
             if entry in seen:continue
             seen.add(entry)
@@ -79,7 +112,7 @@ def main():
             record={"entry":f"{entry:08x}","end":f"{hi:08x}","depth":depth,"instructions":rows,"direct":direct,"literals":lits,"stores":stores}
             records.append(record)
             if entry in roots:print("RAW_ROOT",json.dumps(record))
-        a.out.mkdir(parents=True,exist_ok=False);dump(a.out/"raw_table_refs.json",hits);dump(a.out/"raw_fde_bodies.json",records)
-        summary={"game":a.game,"table":f"{table:08x}","got":[f"{x:08x}" for x in sorted(got)],"reference_candidates":len(hits),"functions":len(records),"roots":[f"{x:08x}" for x in sorted(roots)]}
+        a.out.mkdir(parents=True,exist_ok=False);dump(a.out/"raw_table_refs.json",hits);dump(a.out/"raw_fde_bodies.json",records);dump(a.out/"scene_tables.json",scene_tables);dump(a.out/"direct_incoming.json",direct_incoming)
+        summary={"game":a.game,"table":f"{table:08x}","got":[f"{x:08x}" for x in sorted(got)],"reference_candidates":len(hits),"functions":len(records),"roots":[f"{x:08x}" for x in sorted(roots)],"scene_table_slots":sum(len(x["slots"]) for x in scene_tables),"direct_incoming":len(direct_incoming)}
         dump(a.out/"summary.json",summary);print(json.dumps(summary))
 if __name__=="__main__":main()
