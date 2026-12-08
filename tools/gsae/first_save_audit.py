@@ -60,7 +60,7 @@ def main():
         # Find the read/write wrapper's relocated vtable entries independently.
         anchors={"secondary":0xd8b560,"read_block":0x1524a60+delta,"write_block":0x1524af0+delta,
                  "upper_factory":0xd867c0,"upper_dispatch":0xd86c60,
-                 "stream_write":0x14fdc90+delta,"key_write":0x1524920+delta}
+                 "stream_write":0x14fdc90+delta,"key_write":0x1524920+delta,"secondary_factory":0xd8bc00,"secondary_state":0xd8ade0,"status_ctor":0x1524570+delta}
         fs={}
         for e,n,ns in db.execute("SELECT entry,name,namespace FROM functions WHERE lower(name) LIKE '%writefile%' OR lower(name) LIKE '%commit%' OR lower(name) LIKE '%flushfile%' OR lower(name) LIKE '%createfile%' OR lower(name) LIKE '%closefile%'"):
             try:t=int(e,16)
@@ -104,6 +104,8 @@ def main():
         roots={int(m["target"],16) for m in methods}
         roots|={int(e,16) for r in refs for e in r["owners"]}
         roots|=set(anchors.values())
+        roots|={int(e,16) for r in incoming if int(r["target"],16) in fs for e in r["owners"]}
+        roots.update(t for t in [0xd8bd10,0xd8b330,0x6e5da0,0x6e8050,0x6e8190,0x6e8220] if t in entries)
         roots|={int(e,16) for r in incoming if int(r["target"],16) in anchors.values() for e in r["owners"]}
         # Save and secondary direct-call reverse paths. These do not resolve
         # vtable dispatch or establish temporal order.
@@ -138,7 +140,18 @@ def main():
                             literals.append({"pc":pc,"address":hex8(u[2]),"text":b.decode("ascii")})
                 prev=(n,w)
             records.append({"entry":hex8(e),"end":hex8(entries[e]),"instructions":ins,"direct":direct,"literals":literals,"decompilation":c[0] if c else None})
+        # Verify jump prelude and resolve relative table offsets.
+        cases=[]
+        pre=dis(0xd8adfc,0xd8ae28)
+        if not any(x[2]=="ldrsw" and "x9, x8, lsl #2" in x[3] for x in pre):raise ValueError("secondary jump prelude mismatch")
+        for state in range(8):
+            slot=0x2160270+4*state; raw=read(slot,4)
+            if len(raw)!=4:raise ValueError("unmapped secondary jump table")
+            t=0x2160270+int.from_bytes(raw,"little",signed=True)
+            cases.append({"state":state,"target":hex8(t),"inside_fde":0xd8ade0<=t<entries[0xd8ade0]})
         a.out.mkdir(parents=True,exist_ok=False)
+        dump(a.out/"secondary_jump_table.json",cases)
+        dump(a.out/"secondary_registration.json",{"factory_slots":list(map(hex8,reverse_reloc[0xd8bc00])),"state_slots":list(map(hex8,reverse_reloc[0xd8ade0])),"status_table":[{"slot":hex8(t),"target":hex8(v)} for t in range(0x26a8f90,0x26a9048,8) if (v:=resolved(t)) is not None]})
         for n,data in [("secondary_table",methods),("table_uses",refs),("anchor_slots",{k:list(map(hex8,v)) for k,v in anchor_slots.items()}),("incoming",incoming),("reverse_paths",paths),("fs_symbols",{hex8(k):v for k,v in fs.items()}),("fs_bridge_candidates",bridges),("focused_bodies",records)]:
             dump(a.out/(n+".json"),data)
         summary={"game":a.game,"words":nwords,"secondary_table_slots":len(methods),"table_use_candidates":len(refs),
