@@ -174,3 +174,7 @@ The game data key 02172854 is referenced via relocated pointer variable 0272a950
 - Conclusion: static bridge from Status to keyed save-block serializer established; earliest generated ID equality to first durable save still UNKNOWN. Need trace 0264d948 class creation/dispatch and first save execution, then verify read-only runtime checkpoints. No original files modified.
 
 Final artifacts [Sword](https://github.com/969981/SWSH_Resources/actions/runs/47956918432/artifacts/16122300050) / [Shield](https://github.com/969981/SWSH_Resources/actions/runs/47956918432/artifacts/16119694384).
+
+## V0.15 第二身份对象与持久化边界（2026-12-08）
+
+[专项文档](gsae-v0.15.md)，[双版最终运行](https://github.com/969981/SWSH_Resources/actions/runs/47960066964)，[53项测试](https://github.com/969981/SWSH_Resources/actions/runs/47959735007)。双版产物SHA验证通过。第二对象0x110字节/16对齐，00d8bc00构造，00d8aca0包装，00d8acd8直接BL，00d8bcbc初始化+90=0，安装0264d958主vptr；+48指向00d8ade0八状态机，+78指向00d8b560生成处理。State0检查上下文对象+562，非零则写2并公共递增至3（跳过State2）；零则调用+58并进入1。State1调用+60，条件通过进入2；State2在00d8af98实际虚调用+78，selector+90=0才生成，随后置上下文+562=1并进入3。正常新建是否经过该对象/共享标志及业务名称未证明。Status 0x170字节对象，主vptr026a8fa0；+38重置方法剑01524830/盾01524860，清零MyStatus全部0x110字节（含ID32）并调用键控写入，是否首次生成后执行未知；+40读/+48写，均唯一重定位且无直接BL。确认WriteFile 006e81c0、FlushFile 006e8258、CloseFile 006e8260、Commit 006e5dd4双版原生调用点；未证明MyStatus缓冲区与这些调用的实际连接或首次成功提交。329焦点函数/版，8表引用候选，20文件API直接分支，14文件API所属函数路径候选（不代表已闭合序列化到文件）。保留UNKNOWN，不修改原始游戏文件，PR未合并。
