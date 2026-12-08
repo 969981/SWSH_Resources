@@ -74,9 +74,20 @@ def main():
             name=m.group()[:-1];h=0xcbf29ce484222645
             for b in name:h=((h^b)*0x100000001b3)&0xffffffffffffffff
             if h in keys:names.append({"name":name.decode(),"hash":f"{h:016x}","address":hx(va+elf.base+m.start())})
+    # Independently resolve actual task method relocation slots and constructor
+    # GOT references, and preserve the scene-task manager's nearby raw FDEs.
+    consumers={0x1085970+delta,0x1088130+delta,0x1089180+delta}
+    relocation_slots=[]
+    for va,(typ,val) in elf.reloc.items():
+        if val is not None and val+elf.base in consumers:
+            slot=va+elf.base
+            relocation_slots.append({"slot":hx(slot),"target":hx(val+elf.base),"neighbors":[{"offset":i,"target":hx(t)} for i in range(-0x50,0x51,8) if (t:=resolved(elf,slot+i)) is not None]})
+    manager_bodies=[{"entry":hx(e),"instructions":dis(e,entries[e])} for e in sorted(entries) if 0x101a8a0+delta<=e<0x101c5a0+delta or 0x1018c60+delta<=e<0x10197c0+delta]
     a.out.mkdir(parents=True,exist_ok=False)
     def save(n,v):(a.out/(n+".json")).write_text(json.dumps(v,indent=2)+"\n")
     save("tables",tables);save("field_accesses",accesses);save("direct_incoming",incoming);save("focused_bodies",bodies);save("event_names",names)
     summary={"game":a.game,"elf_sha256":sha(a.elf),"words":words,"local_functions":len(local),"table_targets":len(roots),"focused_bodies":len(bodies),"accesses":len(accesses),"local_accesses":sum(r["local"] for r in accesses),"direct_incoming":len(incoming),"event_name_matches":names,"verdict":"UNKNOWN","limits":"exact unsigned immediate field accesses only; local FDE range is candidate ownership, not receiver proof; no full dynamic dispatch, indirect aliases, computed offsets or event timing proof"}
+    save("consumer_relocations",relocation_slots);save("scene_task_manager",manager_bodies)
+    summary["consumer_relocations"]=len(relocation_slots);summary["scene_task_manager_bodies"]=len(manager_bodies)
     save("summary",summary);print(json.dumps(summary))
 if __name__=="__main__":main()
