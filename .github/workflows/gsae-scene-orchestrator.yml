@@ -1,4 +1,4 @@
-name: GSAE V0.22 scene orchestrator audit
+name: GSAE V0.22 scene orchestrator and stack anchors
 on:
   push:
     branches: [feat/gsae-v0.1-v0.2]
