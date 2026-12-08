@@ -137,3 +137,23 @@ V0.5 细项：剑/盾 memory defs 669332/669338，loads 680283/680297，phi 1800
 ## V0.12 实际双版状态机验收（2026-12-07）
 
 [专项文档](gsae-v0.12.md)。下载并逐文件校验 V0.11 剑盾 ZIP，独立执行逐入口原生 CFG，18个入口、22条显式状态转换候选、21个写入PC完全一致。转换：0→1/3/14；1→2；2→16；3→4；4→5；5→6；6→1/7/16；7→8/10；8→9；9→5/12；10→11；11→5；12→13；13→16；14→15；16→17；15/17无显式写入。部分路径维持原状态或抵达未建模的末端调用；非完整路径可达性证明。State0 的加载结果2/3写上层3，5写14，其余写1；State9也可达State11共用的00d87194，故三处物理BL覆盖四个入口0/7/9/11。47项合成测试通过 [47824078919](https://github.com/969981/SWSH_Resources/actions/runs/47824078919)。新UI资源引用与回调槽位专项 [47824135527](https://github.com/969981/SWSH_Resources/actions/runs/47824135527) 已启动。具体画面、上层对象初始状态和首次保存仍UNKNOWN；原始游戏资源未修改。
+
+## V0.13 final verified scene linkage — 2026-12-08
+
+[Run 47951689996](https://github.com/969981/SWSH_Resources/actions/runs/47951689996) both jobs successful. Downloaded and independently checked all SHA256SUMS in Sword artifact 16119078877 and Shield artifact 16119021482. Raw FDE analysis examined 171/168 functions, respectively, and 57 executable relocation entries in three bounded table windows per edition (some entries may be neighboring tables, not 57 methods of one class). 
+
+**Upper factory:** both editions have a raw direct BL at 00d8685c to 00d86960 from FDE 00d867c0..00d86958. The factory requests allocation 0x200 bytes with alignment 8 at 00d8682c/30/38, preserves returned object in X21, calls derived constructor, writes allocation metadata, takes handles from object +0x70/+0x78 and submits the object via Sword 01019670 / Shield 010196a0 at 00d8691c. These are static construction/registration witnesses; scheduler first invocation is not yet observed.
+
+**State 1 scene:** 0271e508 resolves table header 0266ddd0 in both versions; primary address point 0266dde0 installed at 00d88b8c. The relocation at 0266de78 (header+0xa8, primary vptr+0x98) points to Sword 0107fb00 / Shield 0107fb30. The same primary table has offset +0x38 (header+0x48) pointing to Sword 00ff53c0 / Shield 00ff53f0. This method reads object+0x540, for zero sets it to 1 and executes LDR X8,[X19]; LDR X8,[X8,#0x98]; MOV X0,X19; BLR X8 at Sword 00ff53f0..00ff53fc / Shield 00ff5420..00ff542c. The State1 factory base constructor initializes +0x540=0; the exact store PC is to be checked in the raw base constructor body. The called function registers BackGround, LangSelect, PlayerSelect, Confirm, Entry, with the following raw name argument load and call PCs (Ghidra VA):
+
+| component | Sword name load | Sword BL | Shield name load | Shield BL |
+|---|---|---|---|---|
+| BackGround | 0107feb8 | 0107fecc | 0107fee8 | 0107fefc |
+| LangSelect | 0107ff20 | 0107ff34 | 0107ff50 | 0107ff64 |
+| PlayerSelect | 0107ff88 | 0107ff9c | 0107ffb8 | 0107ffcc |
+| Confirm | 0107fff0 | 01080004 | 01080020 | 01080034 |
+| Entry | 01080058 | 0108006c | 01080088 | 0108009c |
+
+This closes the static object/virtual-method link from State1 to the language and player selection scene initialization, independently in both versions. Registration order is not the same as first rendered screen. With State0 as initial constructed state, the locally proven non-2/3/5 load-result path generates ID32 before changing state to 1, hence before the State1 scene is allocated or its LangSelect registered. This is a **conditional static ordering proof**, not yet an unconditional claim about every clean-save startup: need to verify actual scheduler initial dispatch, clean-save load-result=4, whether previous language UI exists, and whether later code overwrites the ID before the first save. Runtime timing and persistence remain UNKNOWN.
+
+Final artifacts [Sword](https://github.com/969981/SWSH_Resources/actions/runs/47951689996/artifacts/16119078877) / [Shield](https://github.com/969981/SWSH_Resources/actions/runs/47951689996/artifacts/16119021482). Sources startup_constructor.py, startup_raw_fde.py, gsae-constructor.yml. Original game assets unchanged, PR not merged.
