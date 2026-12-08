@@ -136,6 +136,35 @@ def main():
                 t=branch(int(pc,16),int.from_bytes(bytes.fromhex(h),"little"))
                 if t in bounds:extra.add(t)
     focus|=extra
+    # Add exact scene base and stack helpers. Addresses below 0x1000000
+    # are verified separately in each edition, not blindly shifted.
+    stack_roots={0x774040,0x774110,0x774630,0x774430,0x774770,0x773ce0,0x773d80,0x774070}
+    scene_roots={0xff54f0+d,0xff5b20+d,0xff59f0+d,0x1087e20+d,0x1087f70+d,0x108a0c0+d,0x10899e0+d}
+    focus|=stack_roots|scene_roots
+    # Assert both editions independently match structural anchor bytes/
+    # disassembly, not just the presence of a same-offset store.
+    anchors={
+      "stack_init":(0x773d14,"stp","xzr, xzr, [x19, #0x108]"),
+      "stack_pop_a":(0x774220,"str","x8, [x19, #0x108]"),
+      "stack_pop_b":(0x774258,"str","x9, [x19, #0x108]"),
+      "stack_clear":(0x773de4,"str","xzr, [x19, #0x108]"),
+      "append_size":(0x7746ac,"str","x8, [x19, #0x48]"),
+      "reserve_size":(0x774600,"stp","x9, x8, [x19, #0x40]"),
+      "confirm_type":(0x1080d04+d,"ldr","x8, [x8, #0xed8]"),
+      "confirm_result":(0x1080d1c+d,"ldr","w22, [x21, #0x40]"),
+      "confirm_compare":(0x1080d2c+d,"cmp","w22, #1"),
+      "intro_end_factory":(0x1080d74+d,"bl",f"#0x{0x1083430+d:x}"),
+      "back_factory":(0x1080dc4+d,"bl",f"#0x{0x1083570+d:x}"),
+      "scene_dispatch":(0xff57b4+d,"blr","x9"),
+      "scene_finish":(0xff5c64+d,"mov","w0, #1"),
+      "state16":(0xd87aec,"str","w8, [x25]"),
+    }
+    checked=[]
+    for name,(pc,m,op) in anchors.items():
+        rows=list(md.disasm(read(pc,4),pc))
+        if len(rows)!=1 or rows[0].mnemonic!=m or rows[0].op_str!=op:
+            raise ValueError(f"anchor mismatch {name} {pc:x}: "+str([(i.mnemonic,i.op_str) for i in rows]))
+        checked.append({"name":name,"pc":hx(pc),"bytes":rows[0].bytes.hex(),"instruction":m+" "+op})
     # Preserve local task owner bodies and candidates in related functions only.
     related=[r for r in stores if any(int(e,16) in focus for e in r["owners"])]
     a.out.mkdir(parents=True,exist_ok=False)
@@ -143,5 +172,6 @@ def main():
     save("factory_tables",tables);save("owner_table",mgr);save("base_tables",base_tables);save("selectors",selectors);save("selector_names",names);save("task_literals",literals);save("offset108_stores",stores);save("related_stores",related);save("direct_incoming",incoming)
     save("focused_bodies",[{"entry":hx(e),"instructions":body(e)} for e in sorted(focus) if e in bounds])
     summary={"game":a.game,"elf_sha256":sha(a.elf),"words":words,"factory_tables":len(tables),"selector_compares":len(selectors),"selector_names":names,"owner_base":hx(first) if first else None,"base_table_candidates":len(base_tables),"offset108_stores":len(stores),"related_stores":len(related),"focused_bodies":len([e for e in focus if e in bounds]),"incoming":len(incoming),"verdict":"UNKNOWN","limits":"unsigned immediate store candidates only; receiver identity and task graph must be reviewed; no exhaustive alias, bulk or computed-store proof, no runtime"}
+    save("verified_anchors",checked);summary["verified_anchors"]=len(checked)
     save("summary",summary);print(json.dumps(summary))
 if __name__=="__main__":main()
