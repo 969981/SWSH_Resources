@@ -204,3 +204,7 @@ Final artifacts [Sword](https://github.com/969981/SWSH_Resources/actions/runs/47
 
 ## Final static acceptance
 [Run 47980520077](https://github.com/969981/SWSH_Resources/actions/runs/47980520077) both editions success; 22/22 exact four-byte native probes verified against original ELF SHA, 44/44 total. Both artifact ZIPs downloaded and SHA256SUMS checked: [Sword](https://github.com/969981/SWSH_Resources/actions/runs/47980520077/artifacts/16132531800), [Shield](https://github.com/969981/SWSH_Resources/actions/runs/47980520077/artifacts/16130874308). Report source STATIC_ELF_ONLY, runtime_observed=false. Capture script syntax check passed; actual GDB target insertion, register reads, timing and runtime capture not tested. 69 synthetic tests passed, actual game runs 0. Runtime conclusion remains UNKNOWN.
+
+## V0.19 Context+0x562 生命周期及共同调度器（2026-12-08）
+
+[专项文档](gsae-v0.19.md)，[最终双版运行](https://github.com/969981/SWSH_Resources/actions/runs/48022214993)，[72项合成测试](https://github.com/969981/SWSH_Resources/actions/runs/48022178823)。双版实际ELF SHA及产物SHA256SUMS校验通过；每版46个调度相关FDE。剑01019740/盾01019770读取容器+78当前对象、+60父管理器，调用剑01018fe0/盾01019010；剑01019050/盾01019080通过主vptr+48调用业务状态机，X1保持父管理器。完成后剑0101988c/盾010198bc将待处理+80对象转入+78。确认两阶段共享父管理器参数，若manager+90未替换则同一Context。V0.19生成器实参别名搜索每版3个函数摘要、202/1247/191个抽象状态、0个覆盖+562的写入见证；正控2个清零见证均通过。生成器3次调用helper（剑01006fdc/fec/ffc），helper调用leaf的第三处剑0100b410经栈重载未被自动别名传播覆盖，已保留原生证据。未穷尽全局重取、UI/异步路径、堆栈别名、虚调用、整块复制及对象替换。正常新建期间始终为0尚未证明，实际运行0轮。建议只读硬件watchpoint从第一次Setter完成后跟踪到第二State0。原始文件不变，PR未合并。
