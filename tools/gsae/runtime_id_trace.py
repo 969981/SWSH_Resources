@@ -76,7 +76,10 @@ def verify(rows):
         seq=row.get("seq")
         if type(seq) is not int or seq!=last+1 or ended:raise ValueError("sequence gap or event after end")
         last=seq;event=row["event"]
-        if event=="end":ended=True;continue
+        if event=="end":
+            ended=True
+            if row.get("failed"):errors.append({"seq":seq,"reason":"capture marked failed"})
+            continue
         if event=="error":errors.append(row);continue
         if event=="mark":
             if row.get("label") not in MARKS:raise ValueError("unknown marker")
@@ -88,10 +91,14 @@ def verify(rows):
         if not isinstance(t,str) or not t:raise ValueError("missing thread")
         if event=="generator":
             if not is_uint(row.get("lr"),64):raise ValueError("missing generator LR")
-            g={"seq":seq,"phase":phase(row["lr"],base),"thread":t,"lr":row["lr"],"rng":None,"write":None}
+            g={"seq":seq,"phase":phase(row["lr"],base),"thread":t,"lr":row["lr"],"rng":None,"rng_call":False,"write":None}
             generations.append(g);active[t]=g
+        elif event=="rng_before":
+            if t in active and row.get("length")==4:active[t]["rng_call"]=True
+            else:errors.append({"seq":seq,"reason":"unmatched CSPRNG call or wrong size"})
         elif event=="rng_after":
-            if t in active and is_uint(row.get("rng"),32):active[t]["rng"]=row["rng"]
+            if t in active and active[t]["rng_call"] and is_uint(row.get("rng"),32):active[t]["rng"]=row["rng"]
+            else:errors.append({"seq":seq,"reason":"unmatched CSPRNG return"})
         elif event=="setter_before":
             if not all(is_uint(row.get(k),n) for k,n in (("status",64),("old",32),("value",32),("lr",64))):raise ValueError("invalid setter input")
             if not row["status"]:raise ValueError("null Status")
@@ -106,6 +113,7 @@ def verify(rows):
             if not p or row.get("status")!=p["status"] or row.get("lr")!=p["lr"] or row.get("id32")!=p["value"]:
                 errors.append({"seq":seq,"reason":"setter post-state mismatch"});continue
             w={"phase":g["phase"],"generator_seq":g["seq"],"seq":seq,"thread":t,"status":p["status"],"old":p["old"],"id32":p["value"],"rng":g["rng"]}
+            if profile=="full" and g["rng"] is None:errors.append({"seq":seq,"reason":"missing CSPRNG observation"})
             if g["rng"] is not None and g["rng"]!=w["id32"]:errors.append({"seq":seq,"reason":"RNG/ID mismatch"})
             g["write"]=w;writes.append(w)
         elif event=="request":requests.append(row)
@@ -118,7 +126,7 @@ def verify(rows):
     for p in pairs:
         a,b=p["first"],p["second"]
         lang=[m for m in markers if m["label"]=="language_visible" and a["seq"]<m["seq"]<b["generator_seq"] and m.get("status")==a["status"] and m.get("id32")==a["id32"]]
-        confirm=[m for m in markers if m["label"]=="role_confirmed" and a["seq"]<m["seq"]<b["generator_seq"] and m.get("status")==a["status"] and m.get("id32")==a["id32"]]
+        confirm=[m for m in markers if m["label"]=="role_confirmed" and a["seq"]<m["seq"]<b["seq"] and m.get("status")==a["status"] and m.get("id32")==a["id32"]]
         if lang and confirm and lang[0]["seq"]<confirm[-1]["seq"]:ordered.append(p)
     if not ended:errors.append({"reason":"capture not closed"})
     if any(g["write"] is None for g in generations):errors.append({"reason":"incomplete generator/Setter pairing"})
