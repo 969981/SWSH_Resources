@@ -1,4 +1,4 @@
-name: GSAE V0.15 secondary identity and first save audit
+name: GSAE V0.15 secondary state and filesystem audit
 on:
   push:
     branches: [feat/gsae-v0.1-v0.2]
