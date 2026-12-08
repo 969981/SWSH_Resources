@@ -99,6 +99,32 @@ def main():
                     pc=base+k-off
                     refs=[list(x) for x in db.execute("SELECT from_addr,ref_type FROM references_full WHERE to_addr=?",(f"{pc:08x}",))]
                     literals.append({"address":f"{pc:08x}","references":refs});k+=8
+        # Full FDE bodies and exact inbound raw B/BL, plus relocation slots.
+        entries={lo:hi for lo,hi in rr if 0<hi-lo<=0x20000}
+        roots={int(e,16) for row in material for e in row["owners"]}
+        roots.update(apis)
+        focus=roots|{0xe7e260+delta}
+        incoming=[]; slots=[]
+        for va,off,sz,ms,fl in elf.loads:
+            if not fl&1:continue
+            base=va+elf.base
+            for i,(w,) in enumerate(struct.iter_unpack("<I",memoryview(elf.data)[off:off+sz-sz%4])):
+                if w&0x7c000000!=0x14000000:continue
+                pc=base+i*4;b=branch(pc,w)
+                if b and b[1] in roots:
+                    owners_here=[lo for lo,hi in own(pc)]
+                    incoming.append({"pc":f"{pc:08x}","target":f"{b[1]:08x}","kind":b[0],"owners":[f"{x:08x}" for x in owners_here]})
+                    # All API calls are potentially thousands of generic callers.
+                    if b[1] not in apis:focus.update(owners_here)
+        for va,(typ,val) in elf.reloc.items():
+            if val is not None and val+elf.base in roots:
+                slot=va+elf.base
+                slots.append({"slot":f"{slot:08x}","target":f"{val+elf.base:08x}","refs":[list(x) for x in db.execute("SELECT from_addr,ref_type FROM references_full WHERE to_addr=?",(f"{slot:08x}",))]})
+        bodies=[]
+        for e in sorted(focus):
+            if e not in entries:continue
+            c=db.execute("SELECT c FROM decompilation WHERE entry=?",(f"{e:08x}",)).fetchone()
+            bodies.append({"entry":f"{e:08x}","end":f"{entries[e]:08x}","instructions":dis(e,entries[e]),"decompilation":c[0] if c else None})
         # All actual AMX code and initialized data cells, not just decoded operands.
         scripts=sorted((a.rom/"v1.3.2/1/bin/script/amx").glob("*.amx"))
         if not scripts:raise ValueError("AMX input missing")
@@ -113,9 +139,10 @@ def main():
             except (ValueError,struct.error) as e:errors.append({"path":str(f),"error":str(e)})
         a.out.mkdir(parents=True,exist_ok=False)
         dump(a.out/"flag_resource.json",{"record":match[0],"record_count":len(rows),"recomputed":f"{flag_hash(NAME):016x}","binary_sha256":sha(raw),"json_sha256":sha(parsed),"raw_hash_offset":pos,"raw_name_offset":namepos})
+        dump(a.out/"native_incoming.json",incoming);dump(a.out/"native_slots.json",slots);dump(a.out/"focused_bodies.json",bodies)
         dump(a.out/"native_materializations.json",material);dump(a.out/"native_data_literals.json",literals);dump(a.out/"amx_hits.json",script_hits);dump(a.out/"amx_errors.json",errors)
         dump(a.out/"request_model.json",[{"flag":f,"load":l,"request":request_model(f,l)} for f in (False,True) for l in range(6)])
-        summary={"game":a.game,"words":nwords,"materializations":len(material),"data_literals":len(literals),"amx_files":len(scripts),"amx_errors":len(errors),"amx_matching_files":len(script_hits),"flag_name":NAME,"normal_request":"CONDITIONAL_0_IF_FLAG_FALSE_AND_LOAD_NOT_2_3","limits":"bounded wide-move scan, nearby calls not argument proof; raw AMX exact cell/name scan misses computed/indexed accesses; normal runtime flag and persistence not observed"}
+        summary={"game":a.game,"words":nwords,"materializations":len(material),"focused_bodies":len(bodies),"native_incoming":len(incoming),"native_slots":len(slots),"data_literals":len(literals),"amx_files":len(scripts),"amx_errors":len(errors),"amx_matching_files":len(script_hits),"flag_name":NAME,"normal_request":"CONDITIONAL_0_IF_FLAG_FALSE_AND_LOAD_NOT_2_3","limits":"bounded wide-move scan, nearby calls not argument proof; raw AMX exact cell/name scan misses computed/indexed accesses; normal runtime flag and persistence not observed"}
         dump(a.out/"summary.json",summary);print(json.dumps(summary))
         for r in material:print("HASH_MATERIALIZATION",json.dumps(r))
 if __name__=="__main__":main()
