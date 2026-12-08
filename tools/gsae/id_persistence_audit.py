@@ -34,6 +34,7 @@ def main():
         ranges=fde_ranges(subprocess.run(["readelf","--debug-dump=frames",str(a.elf)],capture_output=True,text=True,check=True).stdout,elf.base)
         own=owners(ranges); delta=0 if a.game=="sword" else 0x30
         anchors={"dispatch":0xd87d80,"generator":0x1006f50+delta,"setter":0x1524cf0+delta,"getter":0x1524d00+delta,"display_getter":0x1524d10+delta,"mystatus_data":0x1524df0+delta}
+        anchors["secondary_generator_caller"]=0xd8b560
         targets=set(anchors.values()); names={v:k for k,v in anchors.items()}
         entries={lo:hi for lo,hi in ranges if 0<hi-lo<=0x20000}
         md=Cs(CS_ARCH_ARM64,CS_MODE_LITTLE_ENDIAN);md.skipdata=True
@@ -106,13 +107,31 @@ def main():
         # Retain actual bodies for key materializations and direct anchor owners.
         focus={int(e,16) for row in incoming+keyhits for e in row["owners"]}
         focus|=targets
+        for row in raw_literals:
+            for pc,kind in row["references"]:
+                if re.fullmatch("[0-9a-fA-F]+",pc or ""):
+                    focus.update(lo for lo,hi in own(int(pc,16)))
+        # Include scene appearance helpers and exact field setters, and inspect
+        # secondary generator table slots and pointer-to-table references.
+        focus.update([0x1524bd0+delta,0xcc1c90,0xcc13a0,0xcc1760,0x1086620+delta,0xd8b600])
+        focus.update(int(e,16) for row in rel if row["target"]=="secondary_generator_caller" for e in [f"{lo:08x}" for lo,hi in own(int(row["slot"],16))])
+        neighbors=[]
+        for row in rel:
+            if row["target"]!="secondary_generator_caller":continue
+            slot=int(row["slot"],16)
+            for va,(typ,val) in elf.reloc.items():
+                if val is not None and abs(val+elf.base-slot)<=0x100:
+                    addr=va+elf.base; refs=[list(r) for r in db.execute("SELECT from_addr,ref_type FROM references_full WHERE to_addr=?",(f"{addr:08x}",))]
+                    neighbors.append({"slot":f"{addr:08x}","target":f"{val+elf.base:08x}","refs":refs})
+                    for pc,k in refs:
+                        if re.fullmatch("[0-9a-fA-F]+",pc or ""):focus.update(lo for lo,hi in own(int(pc,16)))
         bodies=[]
         for e in sorted(focus):
             if e in entries:
                 c=db.execute("SELECT c FROM decompilation WHERE entry=?",(f"{e:08x}",)).fetchone()
                 bodies.append({"entry":f"{e:08x}","end":f"{entries[e]:08x}","instructions":dis(e,entries[e]),"decompilation":c[0] if c else None})
         a.out.mkdir(parents=True,exist_ok=False)
-        for n,data in [("direct_id_references",incoming),("id_relocation_slots",rel),("mystatus_key_materializations",keyhits),("mystatus_key_literals",raw_literals),("scene_direct_reachability",reach),("scene_offset_store_candidates",stores),("focused_bodies",bodies)]:
+        for n,data in [("direct_id_references",incoming),("id_relocation_slots",rel),("mystatus_key_materializations",keyhits),("mystatus_key_literals",raw_literals),("scene_direct_reachability",reach),("scene_offset_store_candidates",stores),("focused_bodies",bodies),("secondary_caller_table_neighbors",neighbors)]:
             dump(a.out/(n+".json"),data)
         summary={"game":a.game,"elf_sha256":sha(a.elf),"sqlite_sha256":sha(a.db),"executable_words":codewords,"direct_reference_counts":{k:sum(x["target"]==k for x in incoming) for k in anchors},"relocation_slots":len(rel),"key_materializations":len(keyhits),"key_data_literals":len(raw_literals),"scene_roots":len(scene),"scene_roots_reaching_setter":sum("setter" in x["direct_paths"] for x in reach),"scene_roots_reaching_generator":sum("generator" in x["direct_paths"] for x in reach),"scene_neighborhood":len(seen),"scene_neighborhood_truncated":bool(q),"scene_indirect_sites":indirect,"scene_offset_stores":len(stores),"reverse_truncated":{k:v[1] for k,v in paths.items()},"id_unchanged_until_first_save":"UNKNOWN","limitations":["direct branch reachability is not feasible path proof","raw scan may include inline data; require decoded function provenance","offset store inventory is not exhaustive alias or bulk-copy analysis","key literal is not proof of serialization"]}
         dump(a.out/"summary.json",summary);print(json.dumps(summary))
