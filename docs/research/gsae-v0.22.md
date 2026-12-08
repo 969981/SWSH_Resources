@@ -1,0 +1,49 @@
+# GSAE V0.22 — scene orchestrator and scene-stack lifecycle
+
+## Acceptance
+Reopened V0.21 final dual-edition artifacts and V0.13 raw dual-edition artifacts; verified all listed SHA256SUMS entries of those inputs used in the manual audit. New tools/gsae/scene_orchestrator_audit.py checks original v1.3.2 ELF SHA, raw FDE disassembly and relocation records. Initial [48064475010](https://github.com/969981/SWSH_Resources/actions/runs/48064475010) and final [48064987343](https://github.com/969981/SWSH_Resources/actions/runs/48064987343) both editions success. Both final ZIPs downloaded and SHA256SUMS verified. Sword artifact 16170171573 / Shield 16168259678. Final each edition 15 factory tables, 16 equality/inequality branch selector name matches, 230 focus FDE bodies, 965 unsigned-immediate stores overlapping offset108 (6 related candidates before manual disambiguation; not 965 scene-owner writes), 2215 direct B/BL inbound candidates, 14 exact instruction anchors, 78/78 synthetic tests. 17th terminal selector independently manually confirmed below (not included in automatic 16 branch selector count). 6554572/6554608 executable words. No actual game run. All addresses below Ghidra VA (Main RVA = VA-0x100000).
+
+## Confirm result and scene task dispatcher — confirmed static
+Parent scene vptr 0266dde0+0xc0 = 0266dea0 targets Sword 01080210 / Shield 01080240. Common scene update Sword 00ff54f0: reads next scene-internal task queue count+4f0, gets front task from deque (+478 storage, +4e0 index), calls task primary+40 at 00ff5798, waits unless bit0 of result set. On completion at 00ff57a4/7b0/7b4 loads scene vptr+0xc0 and passes actual completed task in X1, output pointer in X8. It then invokes completed task+48, removes/release old queue item, initializes non-null returned task at 00ff5864 (task+38), queues it at 00ff5870 ->00ff59f0. This is a direct static dispatch relation, not a temporal capture.
+Parent dispatcher reads completed task+70 descriptor then name hash at descriptor+58 (fallback if null descriptor). Exact State_Intro_Confirm hash b39b2bce9e264a18 compares at Sword 01080540, branch 01080544 ->010808bc; 010808d4 tail B 01080cc0. Confirm task type method primary+30 =01085e20 tail to01086010 returns type token at GOT 02723ed8 (same token checked by continuation at 01080d04 and loop 01080d0c/10/14). Adjusts task pointer X21 to task+50 at 01080ce0; 01080d1c LDR W22,[X21,#40] = Confirm task+90. CMP result1 at 01080d2c; equal ->01080d74 BL01083430; other ->01080dc4 BL01083570. Factories resolve GOT02723f80/88, primary slots +38 ->01087e20/010842d0, exact literal names State_Intro_End / State_FromCoToNi respectively. Shield independently verified +30. Together V0.21 button_00 ->1 and button_01 ->2 and this control flow prove accept-versus-return behavior, not direct localized UI text-to-button resource binding. Do not conflate ConfirmTask+90 result with second identity object+90 Request.
+
+## Actual named successor chain
+Verified names from GF FNV-1a64 and task init literal addresses. Each row is a local completed-task-to-next-factory edge in parent dispatcher, subject to successful allocation and normal task scheduling.
+| Completed state | Sword dispatch call PC | Factory | Next state's init | Name |
+|---|---|---|---|---|
+| null initial task |0108032c|010827b0|01088c80|State_LangSelect_First|
+|State_LangSelect_First|010805ac|010828f0|01089030|State_LangSelect_Top|
+|State_LangSelect_Top|0108077c|01082a30|010889d0|State_FromLsToHs|
+|State_FromLsToHs|010806c4|01082b70|01087fe0|State_Intro_HeroSelect|
+|State_FromHsToNi or State_FromCoToNi|01080720|01082f30|010883a0|State_Intro_NameInput|
+|State_Intro_NameInput result=2|01080bb4|01083070|01085550|State_FromNiToHs|
+|State_Intro_NameInput other result|01080c04|010831b0|01085320|State_FromNiToCo|
+|State_FromNiToCo|01080850|010832f0|01085720|State_Intro_Confirm|
+|State_Intro_Confirm result=1|01080d74|01083430|01087e20|State_Intro_End|
+|State_Intro_Confirm other|01080dc4|01083570|010842d0|State_FromCoToNi|
+|State_Intro_End|01080638|010836b0|01089e70|State_Loading_First|
+|State_Loading_First|010807f4|010837f0|0108a130|State_Loading_Top|
+|State_Loading_Top|010808ac|01083930|01083d00|State_CardCreate|
+|State_CardCreate|01080488|01083a70|01084020|State_ForcedWait|
+|State_ForcedWait|01080924|01083bb0|01089640|State_Loading_End|
+|State_Loading_End|010802d8|none|none|null successor|
+
+Shield code +30 for these high addresses. HeroSelect itself has another branch handler outside this list (01080940), not exhaustively resolved here; do not claim all task transitions closed. State_FromNiToHs returns HeroSelect (010806c4). State_FromHsToLs returns LangSelect_Top (010805ac). Last name hash independently computed 5799e592d9144073 from exact State_Loading_End literal in init01089640. Parent 010802c4..d0 materializes this hash, compares at010802d4, then STR XZR,[X19] at010802d8 (Shield +30), unconditionally outputs null in that branch; unknown selectors also return null. Original automatic scan captured only EQ/NE branches; terminal compare has no following conditional branch and was manually reviewed in both final bodies. Entry component is NOT a separate single task named Entry. Loading_First obtains Entry by exact hash in01089e70, its consumer0108a0c0 returns1. Loading_End obtains Entry in01089640, consumer010899e0 waits for child predicates, calls component hide/update and returns1 at01089a6c on final predicate. Exact visible fade/intro/autosave frame timing not known.
+Once returned task is null, scene update removes old queue entry, checks queue counts+350/+420/+4f0 and conditions (including +2c0 if queue remaining). At Sword 00ff594c..54 writes scene+540=5 and returns1 (Shield +30); NOT unconditional on one Entry callback. Scene vptr+58 ->00ff5b20, handles +540 stages5/6/7, invokes scene primary+c8 (01080e80) and frees scene resources. On final cleanup return1 at 00ff5c64 (Shield +30). Thus local dispatcher->terminal task->scene finish chain substantially closed under conditions, not a demonstrated live trace.
+
+## Correction: Manager+60 object's +108 is element count, not pointer
+Manager init allocates 0x140 at Sword 0101a9d0 then calls ctor0101c740 at0101aa04 (Shield +30), installs object at Manager+60 at0101aa50. Ctor preserves Manager arg in X21, calls base00773ce0 at0101c768 (Shield0101c798), installs derived primary address point 026695b0 (GOT02723658 -> header026695a0). Base GOT02716158 ->header0260ea00, primary0260ea10. Both vtables share +38 ->00774070, +40 ->00774110. Ctor clears array pointer at00773d10 and pair count/capacity at00773d14. Exact raw function00774040 computes last object as array[count-1] via LDR X9,[X0,#108], LDR X10,[X0,#100], ADD X9,X10,X9,LSL#3, LDUR X0,[X9,#-8]; if count==0 returns null. 00774630 and 00774770 demonstrate capacity/append; field layout +100 array, +108 uint64 count, +110 capacity. Prior V0.21 label "task pointer" is superseded.
+Initial upper State1 at00d86ef0 takes actual global Manager+60 in X20, passes to00d88880 at00d86f18. V0.13 dual raw bodies confirm scene created at00d888a4 ->00d88af0 (vptr0266dde0), pending scene submitted at00d88948 BL007742d0 with X0=owner, X1=&scene; 0077430c stores pending scene at owner+68, flag+60 set1. Owner primary+38 method00774070 on pending flag calls00774630 at007740c8 with X0=owner+0xc0, X1=&owner+68. Thus append helper's +48 count field = owner+108; writes at007746ac (in-capacity count+1), or tail branch00774760 ->00774770 resizing/move, stores array/count pair at00774914. Reserve helper00774430 writes pair at00774600; constructor passes owner+0xc0 via X20. Exact dynamic thread callback invocation of owner update not directly observed.
+| Operation | GVA (both editions) | Main RVA |
+|---|---|---|
+| initialize count and capacity zero |00773d14|00673d14|
+| reserve/move array and count |00774600|00674600|
+| append in capacity, count+1 |007746ac|006746ac|
+| append with resize, array/count pair |00774914|00674914|
+| normal/alternate pop A count-1 |00774220|00674220|
+| normal/alternate pop B count-1 |00774258|00674258|
+| destructor clear count |00773de4|00673de4|
+Owner method00774110 uses LDP [owner+100] and top index count-1 at00774134..3c. Lifecycle dispatch via scene object+68: initialization scene vptr+38, update vptr+40 at007741a0, on completion writes stage3 at007742ac. Cleanup stage calls scene vptr+58 at007741cc, requires return1, sets scene lifecycle4, releases and nulls last array slot at0077420c or0077424c then decrements count at00774220/58. If count zero owner+64 cleared at00774290. These are proven same owner class through derived/base vtable, not offset coincidences. Count may be nonzero if other scenes remain or pending new scene appended. State2 predicate0101b5e0 (Shield0101b610) is therefore scene-stack nonempty test; first State2 waits until count==0, initializes box names, writes State16 at00d87aec. Under normal no-other-scene completion, terminal Loading_End can drive this transition. Cannot infer exclusive writer list from 965 candidates; computed aliases/bulk writes and async scheduling not exhaustively checked.
+
+## Context effects and next gate
+Reviewed transition handler, local scene dispatch, owner push/pop and terminal cleanup do not establish any new nonzero write to real Context+562. No proof that all Entry/Loading_End children, resource/save/card tasks, scene destructor or arbitrary indirect calls preserve Context or Manager+90. This phase provides a conditional static path for State16 after accept and scene-stack drainage; not proof every new game reaches it or actual second RNG/ID32 write. V0.18 capture remains required. V0.23 should prioritize actual Loading_First/Top/CardCreate/ForcedWait/Loading_End side effects and stack-empty observation; watch owner+108, Manager+90 and Context+562, record Request at State16 and second generator entry/Setter. Original game assets unchanged, PR #6 unmerged.
