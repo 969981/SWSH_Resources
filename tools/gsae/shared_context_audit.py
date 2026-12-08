@@ -48,7 +48,9 @@ def main():
         hits=[];calls=[];globalrefs=[];words=0
         # Both coordinates are candidates, because +0x51a is relative to a
         # secondary interface at +0x48, not an arbitrary object base.
-        wanted={0xd8aca0,0xd867c0,0xd8bc00,0xd8ade0,0xd86c60}
+        delta=0 if a.game=='sword' else 0x30
+        wanted={0xd8aca0,0xd867c0,0xd8bc00,0xd8ade0,0xd86c60,0xd86730,0xd8aaa0,0x10040a0+delta}
+        immediate_candidates=[]
         global_slot=0x2710848
         globpage=global_slot&~0xfff
         from verify_semantics import address_load
@@ -66,6 +68,9 @@ def main():
                 b=branch(pc,w)
                 if b and b[1] in wanted:
                     calls.append({"pc":f"{pc:08x}","target":f"{b[1]:08x}","kind":b[0],"owners":ownstr(pc),"window":dis(pc-32,pc+20)})
+                # Candidate immediate materializations, not resolved uses.
+                if (w&0x7f800000==0x52800000 and ((w>>21)&3)==0 and ((w>>5)&0xffff) in (0x562,0x51a)) or (w&0xff800000==0x91000000 and not w&0x400000 and ((w>>10)&0xfff) in (0x562,0x51a)):
+                    immediate_candidates.append({"pc":f"{pc:08x}","owners":ownstr(pc),"window":dis(pc-12,pc+36)})
                 ar=address_load(w,pc)
                 if ar and ar[1]&~0xfff==globpage:
                     for j in range(1,5):
@@ -95,7 +100,7 @@ def main():
                 if ac and ac[0]=="write" and overlaps(ac[3],ac[4],0x90):
                     selector.append({"entry":f"{e:08x}","slot":f"{slot:08x}","pc":pc,"instruction":m+" "+d})
         a.out.mkdir(parents=True,exist_ok=False)
-        for n,data in [("flag_access_candidates",hits),("factory_calls",calls),("global_context_refs",globalrefs),("focused_bodies",rows),("selector_store_candidates",selector)]:dump(a.out/(n+".json"),data)
-        summary={"game":a.game,"words":words,"flag_candidates":len(hits),"read_candidates":sum(x["kind"]=="read" for x in hits),"write_candidates":sum(x["kind"]=="write" for x in hits),"factory_calls":len(calls),"global_context_refs":len(globalrefs),"focused_functions":len(rows),"selector_store_candidates":len(selector),"shared_flag":"UNKNOWN","limits":"unsigned immediate access inventory only; missing computed address, pair, bulk and indirect aliases; no same-instance proof"}
+        for n,data in [("flag_access_candidates",hits),("factory_calls",calls),("global_context_refs",globalrefs),("focused_bodies",rows),("selector_store_candidates",selector),("flag_immediate_candidates",immediate_candidates)]:dump(a.out/(n+".json"),data)
+        summary={"game":a.game,"words":words,"flag_candidates":len(hits),"read_candidates":sum(x["kind"]=="read" for x in hits),"write_candidates":sum(x["kind"]=="write" for x in hits),"factory_calls":len(calls),"global_context_refs":len(globalrefs),"focused_functions":len(rows),"selector_store_candidates":len(selector),"flag_immediate_candidates":len(immediate_candidates),"shared_flag":"UNKNOWN","limits":"unsigned immediate access inventory only; missing computed address, pair, bulk and indirect aliases; no same-instance proof"}
         dump(a.out/"summary.json",summary);print(json.dumps(summary))
 if __name__=="__main__":main()
