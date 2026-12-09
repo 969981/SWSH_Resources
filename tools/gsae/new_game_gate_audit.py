@@ -191,11 +191,35 @@ def main():
             ac=imm_access(int.from_bytes(i.bytes,"little"))
             if ac and overlaps(ac[3],ac[4],0x9f0,8):
                 map_candidates.append({"entry":hx(e),"pc":hx(i.address),"instruction":i.mnemonic+" "+i.op_str,"kind":ac[0]});focus.add(e)
+    # Resolve the flagwork virtual reset/read/write class and raw inbound edges.
+    flag_methods={0x1510350+d:"reset",0x1510620+d:"load",0x1510bb0+d:"serialize",0x1512760+d:"map_init",0x1512e20+d:"map_cleanup",0x1510420+d:"reset_flag_table",0x1513560+d:"node_lookup_or_insert",0x1512be0+d:"map_factory"}
+    focus.update(flag_methods)
+    reset_slots=[]
+    for va,(typ,val) in elf.reloc.items():
+        if val is not None and val+elf.base in flag_methods:
+            pc=va+elf.base
+            reset_slots.append({"slot":hx(pc),"target":hx(val+elf.base),"role":flag_methods[val+elf.base],"neighbors":[{"offset":o,"slot":hx(pc+o),"target":hx(t)} for o in range(-0x48,0x41,8) if (t:=resolved(elf,pc+o)) is not None]})
+    from startup_ui_audit import owners
+    own=owners(rr);incoming=[]
+    for va,fo,fs,ms,flags in elf.loads:
+        if not flags&1:continue
+        for j,(w,) in enumerate(struct.iter_unpack("<I",memoryview(elf.data)[fo:fo+fs-fs%4])):
+            pc=va+elf.base+j*4;t=branch(pc,w)
+            if t in flag_methods:
+                oo=[lo for lo,hi in own(pc)]
+                incoming.append({"pc":hx(pc),"target":hx(t),"role":flag_methods[t],"owners":[hx(e) for e in oo]});focus.update(oo)
+    save_manager_candidates=[]
+    # Exact class table neighbors + allocator/registration functions, not all
+    # same-offset stores. Preserve callers for manual object-source audit.
+    for r in reset_slots:
+        if r["role"]=="reset":
+            focus.update(int(x["target"],16) for x in r["neighbors"] if int(x["target"],16) in bounds)
     truth=[{"load":l,"flag":f,"context":c,"ready":r,"request":request(l,f),"second_state0_next":next_state(c),"generation":generation(l,f,c,r)} for l in range(6) for f in (0,1) for c in (0,1) for r in (0,1)]
     a.out.mkdir(parents=True,exist_ok=False)
     def save(n,v):(a.out/(n+".json")).write_text(json.dumps(v,indent=2)+"\n")
+    save("flagwork_slots",reset_slots);save("flagwork_incoming",incoming)
     save("anchors",checked);save("paths",paths);save("request_zero_tail",zero_tail);save("play_history_keys",keys);save("startup_flag_queries",startup_table);save("map_candidates",map_candidates);save("truth_table",truth)
     save("focused_bodies",[{"entry":hx(e),"instructions":[[hx(i.address),i.bytes.hex(),i.mnemonic,i.op_str] for i in body(e)]} for e in sorted(focus) if e in bounds])
-    summary={"game":a.game,"elf_sha256":sha(a.elf),"elf_bytes":a.elf.stat().st_size,"flags_sha256":sha(a.flags),"anchors":len(checked),"paths":{k:{"states":v["visited_states"],"writes":v["writes"],"alias_argument_calls":len(v["alias_argument_calls"]),"truncated":v["truncated"]} for k,v in paths.items()},"startup_play_flags":keys,"startup_query_rows":len(startup_table),"startup_query_has_clear_flag":any(int(x["key"],16)==FLAG for x in startup_table),"map_candidates":len(map_candidates),"truth_rows":len(truth),"verdict":"CONDITIONAL_ONLY","limits":"Local CFG branch assumptions, no arbitrary callee side effects, stack/heap reloads, flag-map default provenance, concurrent activity or runtime values. LoadResult=4 is sufficient but not necessary; Context=0 at second read is the actual gate."}
+    summary={"game":a.game,"elf_sha256":sha(a.elf),"elf_bytes":a.elf.stat().st_size,"flags_sha256":sha(a.flags),"anchors":len(checked),"paths":{k:{"states":v["visited_states"],"writes":v["writes"],"alias_argument_calls":len(v["alias_argument_calls"]),"truncated":v["truncated"]} for k,v in paths.items()},"startup_play_flags":keys,"startup_query_rows":len(startup_table),"startup_query_has_clear_flag":any(int(x["key"],16)==FLAG for x in startup_table),"map_candidates":len(map_candidates),"flagwork_slots":len(reset_slots),"flagwork_incoming":len(incoming),"truth_rows":len(truth),"verdict":"CONDITIONAL_ONLY","limits":"Local CFG branch assumptions, no arbitrary callee side effects, stack/heap reloads, flag-map default provenance, concurrent activity or runtime values. LoadResult=4 is sufficient but not necessary; Context=0 at second read is the actual gate."}
     save("summary",summary);print(json.dumps(summary))
 if __name__=="__main__":main()
