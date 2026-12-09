@@ -1,4 +1,4 @@
-name: GSAE V0.24 new-game joint gate audit
+name: GSAE V0.24 joint gate and flagwork reset audit
 on:
   push:
     branches: [feat/gsae-v0.1-v0.2]
