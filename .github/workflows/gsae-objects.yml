@@ -1,0 +1,69 @@
+name: GSAE V0.4 object memory analysis
+on:
+  push:
+    branches: [feat/gsae-v0.1-v0.2]
+    paths: ['.github/workflows/gsae-objects.yml']
+  workflow_dispatch:
+    inputs:
+      game:
+        description: Edition (requires eight completed source artifacts)
+        type: choice
+        options: [sword, shield]
+        default: sword
+permissions:
+  contents: read
+  actions: read
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GAME: ${{ inputs.game || 'sword' }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/gsae/
+            /tests/test_gsae*.py
+            /v1.3.2/0/sword_main.elf
+            /v1.3.2/0/shield_main.elf
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Synthetic acceptance
+        run: python -m unittest discover -s tests -p 'test_gsae*.py' -v
+      - name: Retrieve all eight verified V0.3 partitions
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/gsae-download" "$RUNNER_TEMP/gsae-out"
+          for i in {0..7}; do
+            gh run download 47773593186 -R "$GITHUB_REPOSITORY" -n "GSAE-$GAME-$i" -D "$RUNNER_TEMP/gsae-download/GSAE-$GAME-$i"
+          done
+      - name: Object origin, virtual call and memory evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/gsae/object_analysis.py --root "$RUNNER_TEMP/gsae-download" --game "$GAME" --elf "v1.3.2/0/${GAME}_main.elf" --out "$RUNNER_TEMP/gsae-out/objects"
+          python tools/gsae/aggregate.py --root "$RUNNER_TEMP/gsae-download" --game "$GAME" --out "$RUNNER_TEMP/gsae-out/graph"
+          cat "$RUNNER_TEMP/gsae-out/objects/summary.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Compress and hash outputs
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/gsae-out"
+          find . -type f -name '*.jsonl' -print0 | xargs -0 -r gzip -1
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: GSAE-V04-${{ env.GAME }}
+          path: ${{ runner.temp }}/gsae-out
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: warn

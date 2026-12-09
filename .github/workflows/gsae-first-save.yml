@@ -1,0 +1,68 @@
+name: GSAE V0.15 secondary state and filesystem audit
+on:
+  push:
+    branches: [feat/gsae-v0.1-v0.2]
+    paths: ['.github/workflows/gsae-first-save.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        game: [sword, shield]
+    env:
+      GAME: ${{ matrix.game }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/gsae/
+            /tests/test_gsae*.py
+            /v1.3.2/0/sword_main.elf
+            /v1.3.2/0/shield_main.elf
+            /Unpack/v1.3.2/parsed/bin/message/Simp_Chinese/common/player_select.tbl.json
+            /Unpack/v1.3.2/parsed/bin/message/Simp_Chinese/common/language_select.tbl.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Synthetic acceptance
+        run: python -m unittest discover -s tests -p 'test_gsae*.py' -v
+      - name: Retrieve complete analysis partitions and baseline symbol DB
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/gsae-download" "$RUNNER_TEMP/gsae-out" "$RUNNER_TEMP/db"
+          gh run download 42771375134 -R "$GITHUB_REPOSITORY" -n "SWSH-$GAME-sqlite" -D "$RUNNER_TEMP/db"
+      - name: Install pinned ARM64 disassembler
+        run: python -m pip install capstone==5.0.3
+      - name: Audit secondary object and save commit witnesses
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/gsae/first_save_audit.py --game "$GAME" --elf "v1.3.2/0/${GAME}_main.elf" --db "$RUNNER_TEMP/db/$GAME.sqlite" --out "$RUNNER_TEMP/gsae-out/audit"
+          cat "$RUNNER_TEMP/gsae-out/audit/summary.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Compress and hash derived outputs
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/gsae-out"
+          find . -type f -name '*.jsonl' -print0 | xargs -0 -r gzip -1
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: GSAE-V15-${{ matrix.game }}
+          path: ${{ runner.temp }}/gsae-out
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: warn

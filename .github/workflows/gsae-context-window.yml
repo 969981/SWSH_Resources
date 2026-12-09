@@ -1,0 +1,42 @@
+name: GSAE V0.19 context and scheduler dispatch audit
+on:
+  push:
+    branches: [feat/gsae-v0.1-v0.2]
+    paths: ['.github/workflows/gsae-context-window.yml','tools/gsae/context_window_audit.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        game: [sword, shield]
+    env:
+      GAME: ${{ matrix.game }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/gsae/
+            /tests/test_gsae*.py
+            /v1.3.2/0/sword_main.elf
+            /v1.3.2/0/shield_main.elf
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install capstone==5.0.3
+      - run: python -m unittest discover -s tests -p 'test_gsae*.py'
+      - name: Verify context argument witnesses from original ELF
+        run: |
+          python tools/gsae/context_window_audit.py --game "$GAME" --elf "v1.3.2/0/${GAME}_main.elf" --out "$RUNNER_TEMP/v19"
+          (cd "$RUNNER_TEMP/v19" && sha256sum *.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GSAE-V19-${{ matrix.game }}
+          path: ${{ runner.temp }}/v19
+          retention-days: 7

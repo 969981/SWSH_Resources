@@ -1,0 +1,42 @@
+name: GSAE V0.23 post-confirm lifecycle audit
+on:
+  push:
+    branches: [feat/gsae-v0.1-v0.2]
+    paths: ['.github/workflows/gsae-post-confirm.yml','tools/gsae/post_confirm_audit.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        game: [sword, shield]
+    env:
+      GAME: ${{ matrix.game }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          filter: blob:none
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/gsae/
+            /tests/test_gsae*.py
+            /v1.3.2/0/sword_main.elf
+            /v1.3.2/0/shield_main.elf
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install capstone==5.0.3
+      - run: python -m unittest discover -s tests -p 'test_gsae*.py'
+      - name: Verify card dataflow and post-confirm effect candidates
+        run: |
+          python tools/gsae/post_confirm_audit.py --game "$GAME" --elf "v1.3.2/0/${GAME}_main.elf" --out "$RUNNER_TEMP/v23"
+          (cd "$RUNNER_TEMP/v23" && sha256sum *.json > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GSAE-V23-${{ matrix.game }}
+          path: ${{ runner.temp }}/v23
+          retention-days: 7
