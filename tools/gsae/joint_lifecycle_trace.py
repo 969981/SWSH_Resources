@@ -134,6 +134,8 @@ def verify(rows):
             require(row["thread"]==before["thread"],"setter post thread mismatch")
             if prefix=="first":
                 baseline=s
+                for earlier in ("first_generator","first_rng_before","first_rng_after","first_setter_before"):
+                    for k in IDENTITY:require(seen[earlier]["snapshot"][k]==s[k],k+" changed during first generator at "+earlier)
                 require(s["flag"]==0,"Context flag nonzero at first Setter completion")
             else:
                 require(before["old"]==baseline["id32"],"second Setter old ID differs from first")
@@ -184,7 +186,9 @@ def verify(rows):
     if mode!="sampled" and (not armed or not disarmed):errors.append("watch interval incomplete")
     if changes:contradictions.append("observed watched value change during first-to-second Context gate interval")
     first=seen.get("first_setter_after");second=seen.get("second_setter_after")
-    if contradictions:verdict="OBSERVED_MISMATCH_OR_CONTRADICTION"
+    integrity_errors=[e for e in errors if e not in ("missing checkpoints","watch interval incomplete")]
+    if integrity_errors:verdict="INCOMPLETE"
+    elif contradictions:verdict="OBSERVED_MISMATCH_OR_CONTRADICTION"
     elif errors:verdict="INCOMPLETE"
     elif mode=="sampled":verdict="JOINT_GATES_AND_TWO_SETTERS_SAMPLED"
     else:verdict="JOINT_GATES_AND_TWO_SETTERS_WATCHED_INTERVAL"
